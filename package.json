@@ -4,6 +4,9 @@
 	"private": true,
 	"type": "module",
 	"packageManager": "pnpm@11.25.0",
+	"engines": {
+		"node": ">=22.18"
+	},
 	"imports": {
 		"#lib": "./src/lib/index.js",
 		"#lib/*": "./src/lib/*"
@@ -13,7 +16,7 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"start": "node --env-file-if-exists=.env build",
-		"gate": "node scripts/gate-watcher.ts",
+		"gate": "node --env-file-if-exists=.env scripts/gate-watcher.ts",
 		"test": "vitest run --passWithNoTests",
 		"test:watch": "vitest",
 		"prepare": "svelte-kit sync || echo ''",

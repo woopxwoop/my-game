@@ -3,9 +3,9 @@
   "configurations": [
     {
       "name": "dev",
-      "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["dev", "--port", "5173", "--strictPort"],
-      "port": 5173
+      "runtimeExecutable": "fnm",
+      "runtimeArgs": ["exec", "--using", "default", "pnpm.cmd", "dev", "--port", "5174", "--strictPort"],
+      "port": 5174
     }
   ]
 }

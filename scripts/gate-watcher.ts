@@ -1,14 +1,18 @@
 // PC side of the play gate. Asks the board whether games are locked and closes
 // them if they are. Windows only. Run with: pnpm gate
 //
-// Settings (environment variables, all optional):
+// Settings (environment variables or .env, all optional):
 //   GATE_URL        where the board answers       default http://localhost:5173/api/gate
 //   BLOCKED_APPS    comma-separated .exe names    default GenshinImpact.exe,YuanShen.exe
 //   POLL_SECONDS    how often to check            default 30
 //
+// On the PC hosting the board the default works. On another device (the laptop)
+// set GATE_URL to the host's Tailscale address, e.g.
+// https://<host>.<tailnet>.ts.net/api/gate (see `tailscale serve status` on the host).
+//
 // Genshin runs as administrator, so this watcher must too, or Windows refuses to
-// close it ("Access is denied"). To start it at sign-in, use Task Scheduler
-// with "Run with highest privileges" checked.
+// close it ("Access is denied"). scripts/install.ps1 registers it
+// as a sign-in task with highest privileges.
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 
