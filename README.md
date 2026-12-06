@@ -112,6 +112,26 @@ sudo systemctl enable --now bulletin-board
 sudo tailscale serve --bg 5173    # prints the https://…ts.net address
 ```
 
+## Moving to a new host
+
+Your completed and discarded tasks and your reward count live only in the
+database. Canvas can resend the assignments, but not what you've marked done, so
+copy the database or finished work comes back as open (and can lock the gate).
+
+1. **On the old host**, stop the board:
+   `powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninstall`
+2. **Copy to the new host's repo folder:** `.env` and `data\board.sqlite`, plus
+   `board.sqlite-wal` and `board.sqlite-shm` if they exist (they can hold the most
+   recent changes).
+3. **Optional, to keep the same address:** in the Tailscale admin console
+   (*Machines*), rename the old machine to something else, then rename the new one
+   to the old name. Bookmarks and every `GATE_URL` keep working. Do this before
+   step 4.
+4. **On the new host**, run the normal install command (or the Linux steps above).
+   It reuses `.env` and prints the board's address.
+5. **If the address changed**, re-run `install.ps1 -GateUrl <new address>/api/gate`
+   on every gated computer, including the old host if it should stay gated.
+
 ## Settings (`.env`)
 
 | Variable          | Where       | Meaning                                                          |
