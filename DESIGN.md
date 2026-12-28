@@ -20,6 +20,14 @@ v1 is a mock-up to find out whether the core loop is fun. Left out of v1:
 
 - **Hosted web app, built with SvelteKit,** rather than a desktop app. Phone access matters; native-only features (widgets, more reliable notifications) aren't needed for now.
 
+### Desktop app (2026-12-28)
+
+Revises the Platform decision above. Not built yet; the SvelteKit/Node version is still what runs.
+
+- **Tauri desktop app with the server written in Rust,** replacing the Node server. Chosen over Electron, GPUI, and bundling a JavaScript runtime.
+- **Phones and other devices still use the board in a browser,** served by the desktop app over Tailscale.
+- **The Svelte UI stays,** built as static files that call the Rust server's API.
+
 ### v1 mock-up details (2026-11-29)
 
 - **Storage: SQLite.**
