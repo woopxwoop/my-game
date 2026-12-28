@@ -1,14 +1,14 @@
 # Bulletin Board
 
-A self-hosted, gamified todo list. Your Canvas assignments are posted on a board;
-stamp them done to earn rewards. An optional **play gate** closes chosen games on
+A self-hosted, gamified todo list. Tasks from the services you use (Canvas so
+far) are posted on a board; stamp them done to earn rewards. An optional **play gate** closes chosen games on
 your Windows computers until the work that's due is finished.
 
 One machine (the **host**) runs the board. Your other devices reach it privately
 through [Tailscale](https://tailscale.com), so nothing is exposed to the internet.
 
 ```
- phone / laptop ──tailnet (HTTPS)──▶ host: tailscale serve ─▶ board on 127.0.0.1:5173
+ phone / laptop ──tailnet (HTTPS)──▶ host: tailscale serve ─▶ board on 127.0.0.1:7531
  each Windows PC: gate watcher ──asks /api/gate every 30 s──┘
 ```
 
@@ -43,7 +43,7 @@ time, Tailscale may ask you to turn on **MagicDNS**, **HTTPS Certificates** and
 **Serve** for your tailnet; the script prints the links and waits.
 
 Open the printed address on your phone or any device on your tailnet. On the
-host itself, `http://localhost:5173` works too.
+host itself, `http://localhost:7531` works too (or whatever `PORT` you set).
 
 **Updating:** `git pull`, then run the install command again.
 **Removing:** `powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Uninstall`
@@ -73,6 +73,37 @@ Use the address the host printed, with `/api/gate` on the end.
   Task Manager → Details), then run the install command again.
 - It runs as administrator because games that run elevated can't be closed otherwise.
 
+## Add the play gate to a phone
+
+Phones don't let one app close another, so there's no watcher to install. What
+the board offers instead is a small endpoint any automation tool can ask:
+
+```
+GET https://<your-host>.<tailnet>.ts.net/api/gate
+→ {"locked":true,"blocking":[...]}
+```
+
+`"locked":true` means there are tasks left. Set up whatever automation app you
+already use on your phone to do this:
+
+1. **When** one of your games is opened,
+2. **request** the gate URL above,
+3. **if** the response contains `"locked":true`, go back to the home screen (and
+   optionally show a "Finish your tasks first" notification).
+
+The phone also needs to stay on the tailnet; on Android, turn on **Always-on
+VPN** for Tailscale (*Settings → Network & internet → VPN →* ⚙ next to
+Tailscale), and let the automation app ignore battery optimisation so it isn't
+stopped in the background.
+
+**Test it:** while something is due, open the game; you should land back on the
+home screen. Then turn Tailscale off and open it again: it should open normally.
+
+Treat the request failing (no network, host asleep) as unlocked, the same way
+the PC gate fails open. A phone gate only checks at launch and is easy to switch
+off, so it's a nudge rather than a lock. This repo doesn't ship or test a phone
+setup.
+
 ## Host on a Raspberry Pi or other Linux box
 
 Any always-on Linux machine with Node 22.18+ works, e.g. a Raspberry Pi Zero 2 W or
@@ -84,8 +115,9 @@ computers run `install.ps1 -GateUrl …` pointing at the Pi.
 curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up
 git clone <this repo's URL> bulletin-board && cd bulletin-board
 corepack enable    # or: npm install -g pnpm
-pnpm install --frozen-lockfile && pnpm build
-cp .env.example .env && nano .env    # set CANVAS_FEED_URL
+pnpm install --frozen-lockfile
+cp .env.example .env && nano .env    # set CANVAS_FEED_URL (and PORT if you like)
+pnpm build                           # again after changing PORT
 ```
 
 Run it as a service: save this as `/etc/systemd/system/bulletin-board.service`,
@@ -99,7 +131,7 @@ After=network-online.target
 [Service]
 User=pi
 WorkingDirectory=/home/pi/bulletin-board
-Environment=HOST=127.0.0.1 PORT=5173
+Environment=HOST=127.0.0.1
 ExecStart=/usr/bin/env node --env-file-if-exists=.env build
 Restart=always
 
@@ -109,7 +141,7 @@ WantedBy=multi-user.target
 
 ```sh
 sudo systemctl enable --now bulletin-board
-sudo tailscale serve --bg 5173    # prints the https://…ts.net address
+sudo tailscale serve --bg 7531    # your PORT; prints the https://…ts.net address
 ```
 
 ## Moving to a new host
@@ -134,21 +166,49 @@ copy the database or finished work comes back as open (and can lock the gate).
 
 ## Settings (`.env`)
 
-| Variable          | Where       | Meaning                                                          |
-| ----------------- | ----------- | ---------------------------------------------------------------- |
-| `CANVAS_FEED_URL` | host        | Canvas calendar feed URL. Required for the board to show tasks.  |
-| `DATABASE_PATH`   | host        | SQLite file. Default `data/board.sqlite`.                        |
-| `GATE_URL`        | gated PCs   | Board's gate address. Default `http://localhost:5173/api/gate`.  |
-| `BLOCKED_APPS`    | gated PCs   | Comma-separated `.exe` names to close while locked.              |
-| `POLL_SECONDS`    | gated PCs   | How often the gate checks. Default 30.                           |
+Everything is set in `.env` in the repo folder; [.env.example](.env.example) lists
+every setting with its default. After changing one, run the install command again
+so the board picks it up.
+
+| Setting           | Where       | Meaning                                                              |
+| ----------------- | ----------- | -------------------------------------------------------------------- |
+| `SOURCES`         | host        | Services to pull tasks from, comma-separated. Default `canvas`.      |
+| `PORT`            | host        | Port the board listens on. Default `7531`. Use one from 1024–49151.  |
+| `CANVAS_FEED_URL` | host        | Canvas calendar feed URL (for the `canvas` source).                  |
+| `DATABASE_PATH`   | host        | SQLite file. Default `data/board.sqlite`.                            |
+| `GATE_URL`        | gated PCs   | Board's gate address. Leave unset on the host.                       |
+| `BLOCKED_APPS`    | gated PCs   | Comma-separated `.exe` names to close while locked.                  |
+| `POLL_SECONDS`    | gated PCs   | How often the gate checks. Default 30.                               |
+
+**Changing the port** only affects the host: phones, laptops and other gated PCs
+use the tailnet address, which stays the same.
+
+**Sources:** each one adds its tasks to the same board. If one fails (say, a
+service is down), the others still sync and the banner names the one that failed.
+Turning a source off stops new tasks from it; ones already on the board stay
+until they're due.
+
+## Checking that it's running
+
+On any Windows computer you set up:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\status.ps1
+```
+
+(or `pnpm status`). It shows whether the board is running and reachable on your
+tailnet (on the host), whether the play gate is running and can reach the board,
+whether games are locked, and the last lines of the gate's log. Anything wrong is
+marked FAIL with a suggested fix. It changes nothing.
 
 ## Troubleshooting
 
 - **The page doesn't load from another device:** check both devices show as
   connected in the Tailscale app, and run `tailscale serve status` on the host; it
-  should list `proxy http://127.0.0.1:5173`.
-- **"Sync failed" banner:** the Canvas URL in `.env` is missing or wrong. Fix it,
-  then run the install command again (or restart the board).
+  should list `proxy http://127.0.0.1:7531`.
+- **"Sync failed" banner:** it names the source. Usually its setting in `.env` is
+  missing or wrong (e.g. `CANVAS_FEED_URL`), or `SOURCES` has a typo. Fix it, then
+  run the install command again.
 - **Games aren't closed:** see `data\gate-watcher.log`. "Can't reach the board"
   means `GATE_URL` is wrong or the host is off; "access denied" means the watcher
   isn't running as administrator, so re-run the install command.
@@ -159,10 +219,15 @@ copy the database or finished work comes back as open (and can lock the gate).
 
 ```powershell
 pnpm install
-pnpm dev     # http://localhost:5174, alongside the installed board on 5173
+pnpm dev     # http://localhost:5174 (the installed board stays on 7531)
 pnpm test
 pnpm check
 ```
 
-`pnpm gate` runs the play gate in the foreground. Design notes and decisions live
+`pnpm gate` runs the play gate in the foreground.
+
+**Adding a source:** write a module in `src/lib/server/sources/` that exports a
+`Source` (see `source.ts` for the contract and `canvas.ts` for an example), add it
+to `allSources` in `registry.ts`, declare its settings in `src/env.ts` and
+`.env.example`, and it can be turned on with `SOURCES`. Design notes and decisions live
 in [DESIGN.md](DESIGN.md).

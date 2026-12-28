@@ -2,7 +2,8 @@
 // them if they are. Windows only. Run with: pnpm gate
 //
 // Settings (environment variables or .env, all optional):
-//   GATE_URL        where the board answers       default http://localhost:5173/api/gate
+//   GATE_URL        where the board answers       default http://localhost:<PORT>/api/gate
+//   PORT            the board's port, on its host default 7531
 //   BLOCKED_APPS    comma-separated .exe names    default GenshinImpact.exe,YuanShen.exe
 //   POLL_SECONDS    how often to check            default 30
 //
@@ -18,7 +19,7 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 
-const GATE_URL = process.env.GATE_URL || 'http://localhost:5173/api/gate';
+const GATE_URL = process.env.GATE_URL || `http://localhost:${process.env.PORT || 7531}/api/gate`;
 const BLOCKED = (process.env.BLOCKED_APPS || 'GenshinImpact.exe,YuanShen.exe')
 	.split(',')
 	.map((s) => s.trim().toLowerCase())

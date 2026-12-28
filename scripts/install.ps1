@@ -21,8 +21,7 @@ param(
 	[switch]$Elevated
 )
 $ErrorActionPreference = 'Stop'
-$Repo = Split-Path -Parent $PSScriptRoot
-$Port = 5173 # keep in sync with BOARD_PORT in vite.config.ts and the watcher's default
+. "$PSScriptRoot\config.ps1" # $Repo, $Port and the .env helpers
 $BoardTask = 'Bulletin Board server'
 $GateTask = 'Bulletin Board gate watcher'
 $IsBoardHost = -not $GateUrl
@@ -42,12 +41,24 @@ function Find-Tailscale {
 	return $null
 }
 
-# Stops a running board/gate started by an earlier install (the task's cmd.exe and its node child).
-function Stop-Instance($marker) {
-	Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" |
-		Where-Object { $_.CommandLine -like "*$Repo*" -and $_.CommandLine -like "*$marker*" } |
-		ForEach-Object { & taskkill.exe /T /F /PID $_.ProcessId 2>&1 | Out-Null }
+# What each task runs. Absolute paths, so the processes can be found again later.
+$BoardEntry = Join-Path $Repo 'build'
+$GateEntry = Join-Path $Repo 'scripts\gate-watcher.ts'
+
+# Stops a board/gate started by an earlier install: its task, and every cmd.exe
+# and node.exe running that entry point. Stopping the task alone can leave node
+# running orphaned, still holding the port and the log file (which then makes
+# the new task's `>> log` fail silently). $legacy matches what installs before
+# absolute paths ran.
+function Stop-Instance($taskName, $entry, $legacy) {
+	Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+	Get-CimInstance Win32_Process -Filter "Name='node.exe' OR Name='cmd.exe'" |
+		Where-Object { $_.CommandLine -and ($_.CommandLine.Contains($entry) -or $_.CommandLine.TrimEnd().EndsWith($legacy)) } |
+		ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+	Start-Sleep -Seconds 1 # let Windows release the port and log file
 }
+function Stop-Board { Stop-Instance $BoardTask $BoardEntry '--env-file-if-exists=.env build' }
+function Stop-Gate { Stop-Instance $GateTask $GateEntry 'scripts\gate-watcher.ts' }
 
 function Register-HiddenTask($name, $cmd, $runLevel) {
 	# conhost --headless runs the console program without a window.
@@ -59,7 +70,6 @@ function Register-HiddenTask($name, $cmd, $runLevel) {
 	$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
 		-ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `
 		-MultipleInstances IgnoreNew -StartWhenAvailable
-	Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
 	Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal `
 		-Settings $settings -Force | Out-Null
 	Start-ScheduledTask -TaskName $name
@@ -71,26 +81,25 @@ function Register-HiddenTask($name, $cmd, $runLevel) {
 if ($Elevated) {
 	New-Item -ItemType Directory -Force (Join-Path $Repo 'data') | Out-Null
 	if ($Uninstall) {
+		Stop-Board
+		Stop-Gate
 		foreach ($t in $BoardTask, $GateTask) {
-			Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
 			Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue
 		}
-		Stop-Instance 'node.exe" --env-file-if-exists=.env build'
-		Stop-Instance 'gate-watcher.ts'
 		Write-Host 'Removed the sign-in tasks.'
 		Start-Sleep -Seconds 2
 		return
 	}
 	if ($IsBoardHost) {
 		Write-Step 'Starting the board at sign-in'
-		Stop-Instance 'node.exe" --env-file-if-exists=.env build'
-		$cmd = "cd /d `"$Repo`" && set HOST=127.0.0.1&& set PORT=$Port&& `"$NodePath`" --env-file-if-exists=.env build >> data\board.log 2>&1"
+		Stop-Board
+		$cmd = "cd /d `"$Repo`" && set HOST=127.0.0.1&& set PORT=$Port&& `"$NodePath`" --env-file-if-exists=.env `"$BoardEntry`" >> data\board.log 2>&1"
 		Register-HiddenTask $BoardTask $cmd 'Limited'
 	}
 	if (-not $NoGate) {
 		Write-Step 'Starting the play gate at sign-in'
-		Stop-Instance 'gate-watcher.ts'
-		$cmd = "cd /d `"$Repo`" && `"$NodePath`" --env-file-if-exists=.env scripts\gate-watcher.ts >> data\gate-watcher.log 2>&1"
+		Stop-Gate
+		$cmd = "cd /d `"$Repo`" && `"$NodePath`" --env-file-if-exists=.env `"$GateEntry`" >> data\gate-watcher.log 2>&1"
 		Register-HiddenTask $GateTask $cmd 'Highest'
 	}
 	Write-Host 'Done.' -ForegroundColor Green
@@ -120,14 +129,17 @@ if (-not $Uninstall) {
 }
 
 if ($IsBoardHost -and -not $Uninstall) {
-	$envFile = Join-Path $Repo '.env'
-	if (-not (Test-Path $envFile)) {
+	if (-not (Test-Path $EnvFile)) {
 		Write-Step 'Creating .env'
 		Write-Host '    Canvas: Calendar > "Calendar Feed" (bottom right) > copy the URL.'
 		Write-Host '    Treat it like a password: anyone with it can read your calendar.'
 		$feed = Read-Host '    Paste your Canvas calendar feed URL (Enter to skip for now)'
-		Set-Content -Path $envFile -Value "CANVAS_FEED_URL=$($feed.Trim())" -Encoding utf8
+		Write-DotEnv @("SOURCES=canvas", "CANVAS_FEED_URL=$($feed.Trim())", "PORT=$Port")
+	} elseif (-not $Settings.PORT) {
+		# Older .env files: record the port, so it's visible and easy to change.
+		Set-DotEnv 'PORT' $Port
 	}
+	Write-Host "    Board port: $Port (PORT in .env)"
 
 	Write-Step 'Installing dependencies'
 	if (Get-Command pnpm -ErrorAction SilentlyContinue) { $pnpm = @('pnpm') }
@@ -143,10 +155,7 @@ if ($IsBoardHost -and -not $Uninstall) {
 }
 
 if ($GateUrl) {
-	$envFile = Join-Path $Repo '.env'
-	$lines = @(if (Test-Path $envFile) { Get-Content $envFile | Where-Object { $_ -notmatch '^\s*GATE_URL\s*=' } })
-	$lines += "GATE_URL=$GateUrl"
-	Set-Content -Path $envFile -Value $lines -Encoding utf8
+	Set-DotEnv 'GATE_URL' $GateUrl
 	Write-Host "    Saved GATE_URL=$GateUrl to .env"
 }
 

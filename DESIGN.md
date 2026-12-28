@@ -36,6 +36,12 @@ v1 is a mock-up to find out whether the core loop is fun. Left out of v1:
 - **It's a commitment device, not a lock.** Completion is marked by hand, so it can always be got around. It fails open when the board is unreachable.
 - **Other computers (e.g. the laptop) run their own watcher** that asks the board on the host PC. When they can't reach it (PC asleep, away from home), they stay unlocked. Chosen over staying locked or reusing the last answer.
 
+### Hosting and settings (2026-12-06)
+
+- **One host runs the board; other devices reach it over Tailscale** (`tailscale serve`, HTTPS, tailnet only). The board listens on 127.0.0.1 only.
+- **Settings live in `.env`**, documented in `.env.example`: which services to pull from (`SOURCES`), the board's port (`PORT`, default 7531, away from Vite's 5173), credentials, and the play gate's options.
+- **Task sources are pluggable.** Each service is a module behind one interface (`src/lib/server/sources/`), switched on by listing it in `SOURCES`. Canvas is the only one so far; others (e.g. Renshuu) aren't designed yet.
+
 ---
 
 ## Ideas (not decided)
