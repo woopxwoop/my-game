@@ -226,6 +226,17 @@ pnpm check
 
 `pnpm gate` runs the play gate in the foreground.
 
+**Rust server (in progress):** `crates/server` is replacing the Node server (see
+[DESIGN.md](DESIGN.md)). It has the API but doesn't serve the page yet, and the
+installer still sets up the Node version. It needs [Rust](https://rustup.rs) and reads
+the same `.env`. Give it its own port and database while the installed board is running:
+
+```powershell
+$env:PORT = 7632; $env:DATABASE_PATH = "data/rust-dev.sqlite"
+cargo run        # http://localhost:7632/api/board
+cargo test
+```
+
 **Adding a source:** write a module in `src/lib/server/sources/` that exports a
 `Source` (see `source.ts` for the contract and `canvas.ts` for an example), add it
 to `allSources` in `registry.ts`, declare its settings in `src/env.ts` and
