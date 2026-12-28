@@ -44,6 +44,8 @@ async fn fetch_feed(url: &str) -> Result<Vec<FeedItem>, String> {
         }
     };
     let client = reqwest::Client::builder()
+        // Canvas answers 403 to requests without a User-Agent.
+        .user_agent("calendar-reader/1.0")
         .timeout(Duration::from_secs(15))
         .build()
         .map_err(describe)?;
