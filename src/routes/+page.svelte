@@ -7,22 +7,42 @@
 	let busy = $state(false);
 	let refreshing = $state(false);
 
-	/** Do something on the server (if given), then show the board as it is now. */
-	async function run(change?: () => Promise<unknown>): Promise<boolean> {
+	const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+	/** Show the board as it is now. If loads overlap, only the newest one counts. */
+	let newest = 0;
+	async function load() {
+		const mine = ++newest;
+		try {
+			const board = await getBoard();
+			if (mine === newest) [data, error] = [board, null];
+		} catch (e) {
+			if (mine === newest) error = messageOf(e);
+		}
+	}
+
+	/** Do something on the server, then show the result. */
+	async function run(change: () => Promise<unknown>): Promise<boolean> {
 		busy = true;
 		try {
-			await change?.();
-			data = await getBoard();
-			error = null;
+			await change();
+			await load();
 			return true;
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = messageOf(e);
 			return false;
 		} finally {
 			busy = false;
 		}
 	}
-	onMount(() => void run());
+
+	onMount(() => void load());
+
+	// The page can sit in the tray or a phone's background for hours. This doesn't set
+	// `busy`: that would disable the very button whose click brought the page back.
+	const reload = () => {
+		if (!busy && document.visibilityState === 'visible') void load();
+	};
 
 	const fmt = (iso: string, allDay = false) =>
 		allDay
@@ -34,6 +54,8 @@
 	const selectedOpen = $derived(selected.filter((id) => data?.open.some((t) => t.id === id)));
 </script>
 
+<svelte:window onfocus={reload} />
+<svelte:document onvisibilitychange={reload} />
 <svelte:head><title>Bulletin Board</title></svelte:head>
 
 <main>
@@ -91,9 +113,11 @@
 								bind:group={selected}
 								aria-label="Select {t.title}"
 							/>
-							{#if t.course}<span class="course">{t.course}</span>{/if}
-							{#if t.url}<a href={t.url} target="_blank" rel="noreferrer">{t.title}</a>{:else}{t.title}{/if}
-							<span class="due">due {fmt(t.dueAt, t.allDay)}</span>
+							<div class="task">
+								{#if t.course}<span class="course">{t.course}</span>{/if}
+								{#if t.url}<a href={t.url} target="_blank" rel="noreferrer">{t.title}</a>{:else}<span>{t.title}</span>{/if}
+								<span class="due">due {fmt(t.dueAt, t.allDay)}</span>
+							</div>
 							<button disabled={busy} onclick={() => run(() => markTask(t.id, 'done'))}>Done</button>
 							<button class="secondary" title="Not a real task: remove it without counting it" disabled={busy} onclick={() => run(() => markTask(t.id, 'discard'))}>Discard</button>
 						</li>
@@ -110,9 +134,11 @@
 				<ul>
 					{#each data.completed as t (t.id)}
 						<li class="done">
-							{#if t.course}<span class="course">{t.course}</span>{/if}
-							{t.title}
-							<span class="due">done {fmt(t.completedAt!)}</span>
+							<div class="task">
+								{#if t.course}<span class="course">{t.course}</span>{/if}
+								<span>{t.title}</span>
+								<span class="due">done {fmt(t.completedAt!)}</span>
+							</div>
 							<button class="secondary" disabled={busy} onclick={() => run(() => markTask(t.id, 'undo'))}>Undo</button>
 						</li>
 					{/each}
@@ -126,9 +152,11 @@
 				<ul>
 					{#each data.discarded as t (t.id)}
 						<li class="done">
-							{#if t.course}<span class="course">{t.course}</span>{/if}
-							{t.title}
-							<span class="due">due {fmt(t.dueAt, t.allDay)}</span>
+							<div class="task">
+								{#if t.course}<span class="course">{t.course}</span>{/if}
+								<span>{t.title}</span>
+								<span class="due">due {fmt(t.dueAt, t.allDay)}</span>
+							</div>
 							<button class="secondary" disabled={busy} onclick={() => run(() => markTask(t.id, 'restore'))}>Restore</button>
 						</li>
 					{/each}
@@ -177,6 +205,14 @@
 		padding: 0.5rem 0;
 		border-bottom: 1px solid #ddd;
 	}
+	.task {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		gap: 0.5rem;
+		align-items: baseline;
+		overflow-wrap: anywhere;
+	}
 	.course {
 		font-size: 0.75rem;
 		font-weight: 600;
@@ -206,5 +242,29 @@
 		cursor: pointer;
 		font-weight: 600;
 		margin: 1rem 0;
+	}
+
+	/* Phones: stack course, title and due date, and make the buttons easier to tap. */
+	@media (max-width: 36rem) {
+		main {
+			margin: 1rem auto;
+		}
+		h1 {
+			font-size: 1.5rem;
+		}
+		.task {
+			flex-direction: column;
+			gap: 0.125rem;
+		}
+		.due {
+			margin-left: 0;
+		}
+		button {
+			min-height: 2.5rem;
+		}
+		input[type='checkbox'] {
+			width: 1.25rem;
+			height: 1.25rem;
+		}
 	}
 </style>
