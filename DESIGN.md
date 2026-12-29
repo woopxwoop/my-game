@@ -20,6 +20,17 @@ v1 is a mock-up to find out whether the core loop is fun. Left out of v1:
 
 - **Hosted web app, built with SvelteKit,** rather than a desktop app. Phone access matters; native-only features (widgets, more reliable notifications) aren't needed for now.
 
+### Desktop app (2026-12-28)
+
+Revises the Platform decision above. Installed on the host PC since 2026-12-28. The Node version (`src/lib/server`, `scripts/gate-watcher.ts`) is kept for now as a way back.
+
+- **Tauri desktop app with the server written in Rust,** replacing the Node server. Chosen over Electron, GPUI, and bundling a JavaScript runtime.
+- **Phones and other devices still use the board in a browser,** served by the desktop app over Tailscale.
+- **Other Windows computers use the same installer.** With `GATE_URL` set, the app shows the host's board instead of running its own.
+- **Settings are changed in the app's own window, per computer,** not on the board's web page: the Canvas URL is a credential, and each computer has its own host and games.
+- **Updates come from GitHub releases, and you choose when to install them.** The app finds and downloads them by itself. Installing needs administrator rights, because the play gate runs as administrator from Program Files; updating silently would need the gate to install whatever it's given, which isn't worth the risk.
+- **The Svelte UI stays,** built as static files that call the Rust server's API.
+
 ### v1 mock-up details (2026-11-29)
 
 - **Storage: SQLite.**
@@ -35,6 +46,13 @@ v1 is a mock-up to find out whether the core loop is fun. Left out of v1:
 - **Games are a reward, locked until the work is done.** The board decides (`/api/gate`); a watcher on each device enforces it. PC first (`scripts/gate-watcher.ts`, starts with Genshin Impact); phones may follow.
 - **It's a commitment device, not a lock.** Completion is marked by hand, so it can always be got around. It fails open when the board is unreachable.
 - **Other computers (e.g. the laptop) run their own watcher** that asks the board on the host PC. When they can't reach it (PC asleep, away from home), they stay unlocked. Chosen over staying locked or reusing the last answer.
+- **The host PC reuses the board's last answer for up to 15 minutes** when the board doesn't respond (2026-12-28). There it means the board is slow or restarting, and those outages used to unlock games. Only in the Rust gate (`crates/gate`).
+
+### Hosting and settings (2026-12-06)
+
+- **One host runs the board; other devices reach it over Tailscale** (`tailscale serve`, HTTPS, tailnet only). The board listens on 127.0.0.1 only.
+- **Settings live in `.env`**, documented in `.env.example`: which services to pull from (`SOURCES`), the board's port (`PORT`, default 7531, away from Vite's 5173), credentials, and the play gate's options.
+- **Task sources are pluggable.** Each service is a module behind one interface (`src/lib/server/sources/`), switched on by listing it in `SOURCES`. Canvas is the only one so far; others (e.g. Renshuu) aren't designed yet.
 
 ---
 

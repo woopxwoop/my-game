@@ -1,4 +1,5 @@
 // Canvas calendar feed (Canvas → Calendar → "Calendar Feed"), URL in CANVAS_FEED_URL.
+// Wired into the board as a source in ../sources/canvas.ts.
 // The URL itself is the credential (anyone with it can read your calendar), so
 // treat it like an API key: .env only, never commit it.
 //

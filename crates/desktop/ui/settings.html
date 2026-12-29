@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Bulletin Board settings</title>
+		<link rel="stylesheet" href="settings.css" />
+		<script type="module" src="settings.js"></script>
+	</head>
+	<body>
+		<form>
+			<fieldset>
+				<legend>This computer</legend>
+				<label class="choice">
+					<input type="radio" name="hosts" value="yes" />
+					<span>Hosts the board<small>Your other devices use the board on this one.</small></span>
+				</label>
+				<label class="choice">
+					<input type="radio" name="hosts" value="no" />
+					<span>Uses the board on another computer</span>
+				</label>
+			</fieldset>
+
+			<fieldset id="host">
+				<legend>Board</legend>
+				<label for="canvasFeedUrl">Canvas calendar feed URL</label>
+				<div class="row">
+					<input id="canvasFeedUrl" name="canvasFeedUrl" type="password" autocomplete="off" spellcheck="false" />
+					<button type="button" id="reveal" aria-controls="canvasFeedUrl">Show</button>
+				</div>
+				<small>In Canvas: Calendar → Calendar Feed (bottom right). Treat it like a password.</small>
+				<label for="port">Port</label>
+				<input id="port" name="port" type="number" min="1024" max="65535" required />
+				<small>Only change this if something else uses it.</small>
+			</fieldset>
+
+			<fieldset id="other">
+				<legend>Board</legend>
+				<label for="hostAddress">Address of the board</label>
+				<input id="hostAddress" name="hostAddress" placeholder="https://my-pc.tail1234.ts.net" spellcheck="false" required />
+				<small>The address you open on your phone.</small>
+			</fieldset>
+
+			<fieldset>
+				<legend>Play gate</legend>
+				<label for="blockedApps">Games to close while tasks are due today</label>
+				<textarea id="blockedApps" name="blockedApps" rows="4" spellcheck="false"></textarea>
+				<small>One per line, as named in Task Manager → Details, like GenshinImpact.exe. Leave empty to block nothing.</small>
+				<label for="pollSeconds">Check every (seconds)</label>
+				<input id="pollSeconds" name="pollSeconds" type="number" min="5" max="3600" required />
+			</fieldset>
+
+			<footer>
+				<button type="submit" id="save">Save</button>
+				<button type="button" id="file" class="link">Show settings file</button>
+				<p id="message" role="status"></p>
+			</footer>
+		</form>
+	</body>
+</html>
