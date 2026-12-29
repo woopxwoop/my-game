@@ -14,8 +14,7 @@
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
-		"preview": "vite preview",
-		"start": "node --env-file-if-exists=.env build",
+		"start": "cargo run --release",
 		"gate": "node --env-file-if-exists=.env scripts/gate-watcher.ts",
 		"status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/status.ps1",
 		"test": "vitest run --passWithNoTests",
@@ -25,7 +24,7 @@
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
 	},
 	"devDependencies": {
-		"@sveltejs/adapter-node": "^6.0.6",
+		"@sveltejs/adapter-static": "^4.0.2",
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@types/node": "^26.6.11",

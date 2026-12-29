@@ -1,19 +1,15 @@
 /// <reference types="vitest/config" />
-import adapter from '@sveltejs/adapter-node';
+import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig, loadEnv } from 'vite';
 
-// The always-on board (the sign-in task from scripts/install.ps1, or the systemd
-// unit in the README) listens on 127.0.0.1:PORT, PORT coming from .env, and
-// `tailscale serve` proxies the tailnet to it. The port is baked into the build
-// (see csrf below), so rebuild after changing it; the installer does.
-// `pnpm dev` uses DEV_PORT, so it can run alongside.
-const DEFAULT_PORT = 7531; // keep in sync with scripts/config.ps1 and scripts/gate-watcher.ts
-
+// The page is built to static files in dist/, which the Rust server (crates/server)
+// serves along with the API. `pnpm dev` serves the page itself and passes /api on to
+// a Rust server on DEV_API_PORT, so it can run alongside the installed board.
 export default defineConfig(({ mode }) => {
 	const env = loadEnv(mode, process.cwd(), '');
-	const BOARD_PORT = Number(env.PORT) || DEFAULT_PORT;
 	const DEV_PORT = Number(env.DEV_PORT) || 5174;
+	const DEV_API_PORT = Number(env.DEV_API_PORT) || 7632;
 
 	return {
 		plugins: [
@@ -23,23 +19,21 @@ export default defineConfig(({ mode }) => {
 					runes: ({ filename }) =>
 						filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 				},
-
-				// A long-running Node server: the app is self-hosted, not serverless.
-				adapter: adapter(),
-
-				// The production server assumes it's reached over HTTPS (through
-				// `tailscale serve`), so a button pressed on http://localhost would fail
-				// the CSRF origin check. Only this machine can send these origins.
-				csrf: {
-					trustedOrigins: [`http://localhost:${BOARD_PORT}`, `http://127.0.0.1:${BOARD_PORT}`]
-				}
+				// Not build/: boards installed from the Node version still run from there.
+				adapter: adapter({ pages: 'dist', assets: 'dist' })
 			})
 		],
-		// Pinned to IPv4: `tailscale serve` proxies to 127.0.0.1, and "localhost" can
-		// bind to ::1 only. Vite rejects unknown Host headers, so tailnet names
-		// (<machine>.<tailnet>.ts.net) are allowed in case you serve the dev server.
-		server: { host: '127.0.0.1', port: DEV_PORT, allowedHosts: ['.ts.net'] },
-		preview: { host: '127.0.0.1', allowedHosts: ['.ts.net'] },
+		// Vite rejects unknown Host headers, so tailnet names (<machine>.<tailnet>.ts.net)
+		// are allowed in case you serve the dev server.
+		server: {
+			host: '127.0.0.1',
+			port: DEV_PORT,
+			allowedHosts: ['.ts.net'],
+			// Rust build output: thousands of files that never affect the page.
+			watch: { ignored: ['**/target/**'] },
+			// Keep the Host header: the server refuses requests whose Origin doesn't match it.
+			proxy: { '/api': { target: `http://127.0.0.1:${DEV_API_PORT}`, changeOrigin: false } }
+		},
 		test: {
 			include: ['src/**/*.test.ts']
 		}

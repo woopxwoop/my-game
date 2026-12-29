@@ -11,6 +11,8 @@ pub struct Config {
     /// A credential: anyone with it can read your calendar.
     pub canvas_feed_url: Option<String>,
     pub database_path: PathBuf,
+    /// The built page (`pnpm build`).
+    pub web_dir: PathBuf,
 }
 
 impl Config {
@@ -40,6 +42,7 @@ impl Config {
             database_path: get("DATABASE_PATH")
                 .unwrap_or_else(|| "data/board.sqlite".into())
                 .into(),
+            web_dir: get("WEB_DIR").unwrap_or_else(|| "dist".into()).into(),
         })
     }
 }

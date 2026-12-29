@@ -129,6 +129,8 @@ if (-not $Uninstall) {
 }
 
 if ($IsBoardHost -and -not $Uninstall) {
+	# TODO: remove once this script installs the Rust server.
+	throw 'This version of the board is moving to a Rust server that this script cannot install yet. To install or update a board, use the main branch.'
 	if (-not (Test-Path $EnvFile)) {
 		Write-Step 'Creating .env'
 		Write-Host '    Canvas: Calendar > "Calendar Feed" (bottom right) > copy the URL.'

@@ -217,28 +217,28 @@ marked FAIL with a suggested fix. It changes nothing.
 
 ## Development
 
+> **In progress:** the board is moving from Node to a Rust server and a desktop app (see
+> [DESIGN.md](DESIGN.md)). On this branch the board runs from source only: the installer
+> and the setup steps above are for the Node version on the `main` branch.
+
+The page is Svelte (`src/`), built to static files in `dist/`. The Rust server
+(`crates/server`) serves it along with the API. You need Node, pnpm and
+[Rust](https://rustup.rs). If the installed board is running on the same computer, give
+this one its own port and database:
+
 ```powershell
 pnpm install
-pnpm dev     # http://localhost:5174 (the installed board stays on 7531)
-pnpm test
-pnpm check
+pnpm build
+$env:PORT = 7632; $env:DATABASE_PATH = "data/rust-dev.sqlite"
+cargo run    # http://localhost:7632
 ```
 
+While working on the page, leave the server running and use `pnpm dev`
+(http://localhost:5174) for live reload. Checks: `cargo test`, `pnpm test`, `pnpm check`.
 `pnpm gate` runs the play gate in the foreground.
 
-**Rust server (in progress):** `crates/server` is replacing the Node server (see
-[DESIGN.md](DESIGN.md)). It has the API but doesn't serve the page yet, and the
-installer still sets up the Node version. It needs [Rust](https://rustup.rs) and reads
-the same `.env`. Give it its own port and database while the installed board is running:
-
-```powershell
-$env:PORT = 7632; $env:DATABASE_PATH = "data/rust-dev.sqlite"
-cargo run        # http://localhost:7632/api/board
-cargo test
-```
-
-**Adding a source:** write a module in `src/lib/server/sources/` that exports a
-`Source` (see `source.ts` for the contract and `canvas.ts` for an example), add it
-to `allSources` in `registry.ts`, declare its settings in `src/env.ts` and
-`.env.example`, and it can be turned on with `SOURCES`. Design notes and decisions live
+**Adding a source:** write a module in `crates/server/src/` that implements `Source` (see
+`sources.rs` for the contract and `canvas.rs` for an example), add it to `all_sources`,
+declare its settings in `config.rs` and `.env.example`, and it can be turned on with
+`SOURCES`. Design notes and decisions live
 in [DESIGN.md](DESIGN.md).

@@ -14,6 +14,12 @@ async fn main() -> Result<(), String> {
     let listener = TcpListener::bind(address)
         .await
         .map_err(|e| format!("Can't listen on port {}: {e}", config.port))?;
+    if !config.web_dir.join("index.html").exists() {
+        eprintln!(
+            "No page in {}: run `pnpm build`. The API works without it.",
+            config.web_dir.display()
+        );
+    }
     println!("Listening on http://127.0.0.1:{}", config.port);
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

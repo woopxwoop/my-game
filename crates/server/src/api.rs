@@ -1,4 +1,4 @@
-//! The HTTP API, used by the board's page and the play gate watchers.
+//! The HTTP server: the board's page, and the API that it and the play gate watchers use.
 //!
 //! GET  /api/board               everything the page shows
 //! GET  /api/gate                are games locked?
@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Path, Request, State};
-use axum::http::{HeaderMap, StatusCode, header, uri::Authority};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header, uri::Authority};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -18,6 +18,8 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::task::JoinError;
+use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::board::{BoardView, board_view};
 use crate::config::Config;
@@ -42,16 +44,33 @@ pub fn app(config: &Config) -> rusqlite::Result<Router> {
     let db = Arc::new(Db::open(&config.database_path)?);
     let (sources, errors) = select_sources(&config.sources, all_sources(config));
     let syncer = Syncer::new(db.clone(), sources, errors);
-    Ok(router(db, syncer))
+    Ok(router(db, syncer, &config.web_dir))
 }
 
-fn router(db: Arc<Db>, syncer: Arc<Syncer>) -> Router {
+fn router(db: Arc<Db>, syncer: Arc<Syncer>, web_dir: &std::path::Path) -> Router {
+    // Files under _app/immutable have a hash in their name. Everything else can change
+    // when the board is updated, so browsers must check for a new version.
+    let cached = |value| {
+        SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static(value))
+    };
+    let immutable = Router::new()
+        .fallback_service(ServeDir::new(web_dir.join("_app/immutable")))
+        .layer(cached("public, max-age=31536000, immutable"));
+    let page = Router::new()
+        .nest("/_app/immutable", immutable)
+        .fallback_service(
+            Router::new()
+                .fallback_service(ServeDir::new(web_dir))
+                .layer(cached("no-cache")),
+        );
+
     Router::new()
         .route("/api/board", get(board))
         .route("/api/gate", get(gate))
         .route("/api/refresh", post(refresh))
         .route("/api/tasks/{id}/{action}", post(mark))
         .route("/api/discard", post(discard_many))
+        .fallback_service(page)
         .layer(middleware::from_fn(only_our_pages))
         .with_state(App { db, syncer })
 }
@@ -213,15 +232,17 @@ mod tests {
     const HOST: &str = "my-pc.tail1234.ts.net";
 
     fn test_app() -> Router {
+        app_with_page("no-such-folder".as_ref())
+    }
+
+    fn app_with_page(web_dir: &std::path::Path) -> Router {
         let db = Arc::new(Db::in_memory().unwrap());
         let items = vec![
             test_task("a", "2999-01-01").item,
             test_task("b", "2999-01-02").item,
         ];
-        router(
-            db.clone(),
-            Syncer::new(db, vec![Box::new(Fake("fake", Ok(items)))], vec![]),
-        )
+        let syncer = Syncer::new(db.clone(), vec![Box::new(Fake("fake", Ok(items)))], vec![]);
+        router(db, syncer, web_dir)
     }
 
     async fn send(
@@ -333,5 +354,35 @@ mod tests {
                 .0,
             403
         );
+    }
+
+    #[tokio::test]
+    async fn serves_the_page_and_only_caches_hashed_files() {
+        let dir = std::env::temp_dir().join(format!("board-page-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("_app/immutable")).unwrap();
+        std::fs::write(dir.join("index.html"), "page").unwrap();
+        std::fs::write(dir.join("_app/immutable/a1b2.js"), "script").unwrap();
+        let app = app_with_page(&dir);
+        let get = async |path: &str, host: &str| {
+            let request = Request::builder().uri(path).header("host", host);
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let cache = response
+                .headers()
+                .get("cache-control")
+                .map(|v| v.to_str().unwrap().to_owned());
+            (response.status().as_u16(), cache.unwrap_or_default())
+        };
+
+        assert_eq!(get("/", HOST).await, (200, "no-cache".into()));
+        let (status, cache) = get("/_app/immutable/a1b2.js", HOST).await;
+        assert_eq!(status, 200);
+        assert!(cache.contains("immutable"));
+        assert_eq!(get("/nope", HOST).await.0, 404);
+        assert_eq!(get("/", "evil.example").await.0, 403);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

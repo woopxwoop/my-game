@@ -1,9 +1,28 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
-	import type { PageProps } from './$types';
+	import { onMount } from 'svelte';
+	import { discardTasks, getBoard, markTask, refresh, type Board } from '#lib/api.ts';
 
-	let { data }: PageProps = $props();
+	let data = $state.raw<Board | null>(null);
+	let error = $state<string | null>(null);
+	let busy = $state(false);
 	let refreshing = $state(false);
+
+	/** Do something on the server (if given), then show the board as it is now. */
+	async function run(change?: () => Promise<unknown>): Promise<boolean> {
+		busy = true;
+		try {
+			await change?.();
+			data = await getBoard();
+			error = null;
+			return true;
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+			return false;
+		} finally {
+			busy = false;
+		}
+	}
+	onMount(() => void run());
 
 	const fmt = (iso: string, allDay = false) =>
 		allDay
@@ -12,7 +31,7 @@
 
 	// Bulk discard: ids ticked on the board. Ignore any that have since left the board.
 	let selected = $state<string[]>([]);
-	const selectedOpen = $derived(selected.filter((id) => data.open.some((t) => t.id === id)));
+	const selectedOpen = $derived(selected.filter((id) => data?.open.some((t) => t.id === id)));
 </script>
 
 <svelte:head><title>Bulletin Board</title></svelte:head>
@@ -20,121 +39,102 @@
 <main>
 	<header>
 		<h1>Bulletin Board</h1>
-		<p class="counter" aria-label="Completed assignments">{data.count} done</p>
-		<form
-			method="POST"
-			action="?/refresh"
-			use:enhance={() => {
+		{#if data}<p class="counter" aria-label="Completed assignments">{data.count} done</p>{/if}
+		<button
+			disabled={busy}
+			onclick={async () => {
 				refreshing = true;
-				return async ({ update }) => {
-					await update();
-					refreshing = false;
-				};
-			}}
+				await run(refresh);
+				refreshing = false;
+			}}>{refreshing ? 'Syncing…' : 'Refresh'}</button
 		>
-			<button disabled={refreshing}>{refreshing ? 'Syncing…' : 'Refresh'}</button>
-		</form>
 	</header>
 
 	<p class="status">
-		{#if data.syncError}
+		{#if error}
+			<span class="error" role="alert">{error}</span>
+		{:else if !data}
+			Loading…
+		{:else if data.syncError}
 			<span class="error">Sync failed: {data.syncError}</span>
 		{:else if data.lastSyncedAt}
 			Synced {fmt(data.lastSyncedAt)}
 		{/if}
 	</p>
 
-	<section>
-		<h2>Open ({data.open.length})</h2>
-		{#if data.open.length === 0}
-			<p class="empty">Nothing on the board.</p>
-		{:else}
-			<!-- The checkboxes below join this form through their form="bulk" attribute,
-			     since forms can't nest inside each row's own Done/Discard forms. -->
-			<form
-				id="bulk"
-				class="bulk"
-				method="POST"
-				action="?/discardMany"
-				use:enhance={() =>
-					async ({ update }) => {
-						await update();
-						selected = [];
-					}}
-			>
-				<button class="secondary" disabled={selectedOpen.length === 0}>
-					Discard selected{selectedOpen.length ? ` (${selectedOpen.length})` : ''}
-				</button>
-				{#if selectedOpen.length > 0}
-					<button type="button" class="secondary" onclick={() => (selected = [])}>Clear selection</button>
-				{/if}
-			</form>
-			<ul>
-				{#each data.open as t (t.id)}
-					<li>
-						<input
-							type="checkbox"
-							name="id"
-							value={t.id}
-							form="bulk"
-							bind:group={selected}
-							aria-label="Select {t.title}"
-						/>
-						{#if t.course}<span class="course">{t.course}</span>{/if}
-						{#if t.url}<a href={t.url} target="_blank" rel="noreferrer">{t.title}</a>{:else}{t.title}{/if}
-						<span class="due">due {fmt(t.dueAt, t.allDay)}</span>
-						<form method="POST" action="?/done" use:enhance>
-							<input type="hidden" name="id" value={t.id} />
-							<button>Done</button>
-						</form>
-						<form method="POST" action="?/discard" use:enhance>
-							<input type="hidden" name="id" value={t.id} />
-							<button class="secondary" title="Not a real task: remove it without counting it">Discard</button>
-						</form>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</section>
+	{#if data}
+		<section>
+			<h2>Open ({data.open.length})</h2>
+			{#if data.open.length === 0}
+				<p class="empty">Nothing on the board.</p>
+			{:else}
+				<div class="bulk">
+					<button
+						class="secondary"
+						disabled={busy || selectedOpen.length === 0}
+						onclick={async () => {
+							if (await run(() => discardTasks(selectedOpen))) selected = [];
+						}}
+					>
+						Discard selected{selectedOpen.length ? ` (${selectedOpen.length})` : ''}
+					</button>
+					{#if selectedOpen.length > 0}
+						<button class="secondary" onclick={() => (selected = [])}>Clear selection</button>
+					{/if}
+				</div>
+				<ul>
+					{#each data.open as t (t.id)}
+						<li>
+							<input
+								type="checkbox"
+								value={t.id}
+								bind:group={selected}
+								aria-label="Select {t.title}"
+							/>
+							{#if t.course}<span class="course">{t.course}</span>{/if}
+							{#if t.url}<a href={t.url} target="_blank" rel="noreferrer">{t.title}</a>{:else}{t.title}{/if}
+							<span class="due">due {fmt(t.dueAt, t.allDay)}</span>
+							<button disabled={busy} onclick={() => run(() => markTask(t.id, 'done'))}>Done</button>
+							<button class="secondary" title="Not a real task: remove it without counting it" disabled={busy} onclick={() => run(() => markTask(t.id, 'discard'))}>Discard</button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
 
-	<section>
-		<h2>Completed ({data.completed.length})</h2>
-		{#if data.completed.length === 0}
-			<p class="empty">Nothing stamped yet.</p>
-		{:else}
-			<ul>
-				{#each data.completed as t (t.id)}
-					<li class="done">
-						{#if t.course}<span class="course">{t.course}</span>{/if}
-						{t.title}
-						<span class="due">done {fmt(t.completedAt!)}</span>
-						<form method="POST" action="?/undo" use:enhance>
-							<input type="hidden" name="id" value={t.id} />
-							<button class="secondary">Undo</button>
-						</form>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</section>
+		<section>
+			<h2>Completed ({data.completed.length})</h2>
+			{#if data.completed.length === 0}
+				<p class="empty">Nothing stamped yet.</p>
+			{:else}
+				<ul>
+					{#each data.completed as t (t.id)}
+						<li class="done">
+							{#if t.course}<span class="course">{t.course}</span>{/if}
+							{t.title}
+							<span class="due">done {fmt(t.completedAt!)}</span>
+							<button class="secondary" disabled={busy} onclick={() => run(() => markTask(t.id, 'undo'))}>Undo</button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
 
-	{#if data.discarded.length > 0}
-		<details>
-			<summary>Discarded ({data.discarded.length})</summary>
-			<ul>
-				{#each data.discarded as t (t.id)}
-					<li class="done">
-						{#if t.course}<span class="course">{t.course}</span>{/if}
-						{t.title}
-						<span class="due">due {fmt(t.dueAt, t.allDay)}</span>
-						<form method="POST" action="?/restore" use:enhance>
-							<input type="hidden" name="id" value={t.id} />
-							<button class="secondary">Restore</button>
-						</form>
-					</li>
-				{/each}
-			</ul>
-		</details>
+		{#if data.discarded.length > 0}
+			<details>
+				<summary>Discarded ({data.discarded.length})</summary>
+				<ul>
+					{#each data.discarded as t (t.id)}
+						<li class="done">
+							{#if t.course}<span class="course">{t.course}</span>{/if}
+							{t.title}
+							<span class="due">due {fmt(t.dueAt, t.allDay)}</span>
+							<button class="secondary" disabled={busy} onclick={() => run(() => markTask(t.id, 'restore'))}>Restore</button>
+						</li>
+					{/each}
+				</ul>
+			</details>
+		{/if}
 	{/if}
 </main>
 
@@ -194,9 +194,6 @@
 	}
 	.empty {
 		color: #888;
-	}
-	form {
-		margin: 0;
 	}
 	.secondary {
 		font-size: 0.75rem;
