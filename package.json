@@ -16,6 +16,7 @@
 		"build": "vite build",
 		"start": "cargo run --release",
 		"app": "cargo run -p bulletin-board",
+		"installer": "cargo build --release -p board-gate && tauri build --config crates/desktop/tauri.installer.conf.json",
 		"gate": "cargo run -p board-gate",
 		"status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/status.ps1",
 		"test": "vitest run --passWithNoTests",

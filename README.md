@@ -245,6 +245,10 @@ pnpm app
 Without `BOARD_DIR` it uses `%APPDATA%\app.bulletin-board.desktop`. `cargo test` and
 `cargo run` cover only the server; add `--workspace` to include the app.
 
+`pnpm run installer` builds a Windows installer in `target/release/bundle/nsis/`. It installs
+the app and the play gate for all users, and starts the gate at sign-in. Turn on **Start at
+sign-in** in the tray menu for the app itself.
+
 While working on the page, leave the server running and use `pnpm dev`
 (http://localhost:5174) for live reload. Checks: `cargo test`, `pnpm test`, `pnpm check`.
 `pnpm gate` runs the play gate (`crates/gate`) in the foreground, logging to
