@@ -6,6 +6,7 @@
 
 mod board;
 mod settings;
+mod updates;
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -19,6 +20,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::board::Board;
+use crate::updates::Updates;
 
 const WINDOW: &str = "board";
 const SETTINGS: &str = "settings";
@@ -64,6 +66,7 @@ fn main() {
         ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             settings::load_settings,
             settings::save_settings,
@@ -74,6 +77,7 @@ fn main() {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_window(app),
             "settings" => show_settings(app),
+            updates::MENU_ID => updates::on_menu(app),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -100,6 +104,7 @@ fn start(app: &mut App) -> Result<(), Box<dyn Error>> {
     let is_new = get("CANVAS_FEED_URL").is_none() && get("GATE_URL").is_none();
     let started = tauri::async_runtime::block_on(board.start());
     app.manage(board);
+    updates::start(app.handle())?;
     add_tray(app)?;
 
     let handle = app.handle().clone();
@@ -150,7 +155,10 @@ fn add_window(app: &AppHandle, home: Url, visible: bool) -> tauri::Result<()> {
     let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::External(home))
         .title("Bulletin Board")
-        .menu(Menu::with_items(app, &[&settings])?)
+        .menu(Menu::with_items(
+            app,
+            &[&settings, &app.state::<Updates>().menu_item],
+        )?)
         .inner_size(760.0, 800.0)
         .min_inner_size(340.0, 400.0)
         .visible(visible)
@@ -221,6 +229,7 @@ fn add_tray(app: &App) -> Result<(), Box<dyn Error>> {
             &settings,
             &PredefinedMenuItem::separator(app)?,
             &at_sign_in,
+            &app.state::<Updates>().menu_item,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],

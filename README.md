@@ -20,8 +20,12 @@ through [Tailscale](https://tailscale.com), so nothing is exposed to the interne
 
 ## Get the installer
 
-There's no download yet, so build it once and use it on all your Windows computers.
-The computer you build it on needs:
+Download `Bulletin-Board-setup.exe` from the
+[latest release](https://github.com/woopxwoop/my-game/releases/latest). Windows may warn
+that it doesn't know the publisher, because the installer has no paid certificate; choose
+*More info → Run anyway*.
+
+Or build it yourself, which needs:
 
 - **Node.js 24 LTS** or newer (22.18+ works) — [nodejs.org](https://nodejs.org) — and **pnpm** (`npm install -g pnpm`)
 - **Rust** — [rustup.rs](https://rustup.rs), which also offers to install the C++ build tools it needs
@@ -57,8 +61,12 @@ The installer is in `target\release\bundle\nsis\`.
 Open that address on your phone or any device on your tailnet. Closing the app's window
 leaves the board running; **Quit** in the tray menu stops it.
 
-**Updating:** quit the app, run `git pull`, `pnpm install` and `pnpm run installer`, then
-run the new installer.
+**Updating:** the app looks for a new version when it starts and every 6 hours, and
+downloads it. *Check for updates*, in the window's menu bar and the tray menu, then turns
+into *Install update*. Choose it and allow it when Windows asks; the app opens again by
+itself. Nothing is installed until you do. Versions before 0.3.0 can't do this, so run the
+newer installer once.
+
 **Removing:** uninstall Bulletin Board in Windows *Settings → Apps*, and run
 `tailscale serve --https=443 off`. Your settings and database stay in
 `%APPDATA%\app.bulletin-board.desktop` unless you choose to delete them.
@@ -250,6 +258,22 @@ nothing.
 - **Games aren't closed:** see `data\gate.log` next to `.env`. "Can't reach the board"
   means the host's address is wrong or the host is off; "access denied" means the gate
   isn't running as administrator, so run the installer again.
+
+## Publishing a new version
+
+Installed apps get updates from this repo's GitHub releases.
+
+1. Set the new `version` in `crates/desktop/Cargo.toml`, run `cargo check -p bulletin-board`
+   so `Cargo.lock` follows, and commit both to `main`.
+2. Push a tag for it: `git tag v0.3.1` and `git push origin v0.3.1`.
+
+GitHub then runs the tests, builds the installer, signs it and publishes the release
+(`.github/workflows/release.yml`).
+
+**The signing key** is what makes installed apps trust an update. Its public half is in
+`crates/desktop/tauri.conf.json`. The private half is the repo's Actions secret
+`TAURI_SIGNING_PRIVATE_KEY`; never commit it. Keep a copy somewhere safe: without it,
+installed apps refuse every later version and each needs a new installer by hand.
 
 ## Development
 

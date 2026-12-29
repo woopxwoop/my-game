@@ -1,0 +1,89 @@
+# Pushing a tag such as v0.3.0 builds that version's installer and publishes it as a
+# release, where installed apps find it (crates/desktop/src/updates.rs).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check that the tag matches the app's version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)".*/\1/p' crates/desktop/Cargo.toml)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || {
+            echo "::error::The tag is $GITHUB_REF_NAME but crates/desktop/Cargo.toml says $version"
+            exit 1
+          }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install -g "$(node -p "require('./package.json').packageManager")"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm build
+      - run: cargo test --workspace --locked
+      - run: pnpm run installer
+      - name: Give the installer a name without spaces
+        run: mv target/release/bundle/nsis/*-setup.exe Bulletin-Board-setup.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: Bulletin-Board-setup.exe
+          if-no-files-found: error
+
+  # Separate from the build, so that nothing the build runs can reach the signing key.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install -g "$(node -p "require('./package.json').packageManager")"
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+      - name: Sign the installer
+        run: pnpm exec tauri signer sign --app-version "${GITHUB_REF_NAME#v}" Bulletin-Board-setup.exe
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+      - name: Describe the update
+        run: |
+          node > latest.json <<'EOF'
+          const { GITHUB_REPOSITORY: repo, GITHUB_REF_NAME: tag } = process.env;
+          const name = 'Bulletin-Board-setup.exe';
+          const signature = require('node:fs').readFileSync(`${name}.sig`, 'utf8').trim();
+          const url = `https://github.com/${repo}/releases/download/${tag}/${name}`;
+          console.log(
+            JSON.stringify({ version: tag.slice(1), platforms: { 'windows-x86_64': { signature, url } } })
+          );
+          EOF
+      - name: Publish the release
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --generate-notes Bulletin-Board-setup.exe latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}

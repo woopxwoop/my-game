@@ -28,6 +28,7 @@ Revises the Platform decision above. Installed on the host PC since 2026-12-28. 
 - **Phones and other devices still use the board in a browser,** served by the desktop app over Tailscale.
 - **Other Windows computers use the same installer.** With `GATE_URL` set, the app shows the host's board instead of running its own.
 - **Settings are changed in the app's own window, per computer,** not on the board's web page: the Canvas URL is a credential, and each computer has its own host and games.
+- **Updates come from GitHub releases, and you choose when to install them.** The app finds and downloads them by itself. Installing needs administrator rights, because the play gate runs as administrator from Program Files; updating silently would need the gate to install whatever it's given, which isn't worth the risk.
 - **The Svelte UI stays,** built as static files that call the Rust server's API.
 
 ### v1 mock-up details (2026-11-29)

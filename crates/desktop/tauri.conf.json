@@ -17,6 +17,18 @@
 		"active": true,
 		"targets": ["nsis"],
 		"icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
-		"resources": { "../../dist": "dist" }
+		"resources": {
+			"../../dist": "dist"
+		}
+	},
+	"plugins": {
+		"updater": {
+			"endpoints": ["https://github.com/woopxwoop/my-game/releases/latest/download/latest.json"],
+			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY5NDhGMEM1OEQ4QjJENDQKUldSRUxZdU54ZkJJK1FmWXRQYlAyTXFrUUt2T0czNVFJY3ZrQmNFK3ZNa2hWUGxYUlBxOXh5MCsK",
+			"requireSignedVersion": true,
+			"windows": {
+				"installMode": "passive"
+			}
+		}
 	}
 }
