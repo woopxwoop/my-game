@@ -16,11 +16,16 @@ pub struct Config {
 }
 
 impl Config {
-    /// Real environment variables win over the file. A missing file is fine.
-    pub fn load(env_file: &Path) -> Result<Self, String> {
-        let file = std::fs::read_to_string(env_file).unwrap_or_default();
+    /// Settings for the board in `folder`: its .env (which may be missing), overridden by
+    /// real environment variables. Relative paths in them start from `folder`.
+    pub fn load(folder: &Path) -> Result<Self, String> {
+        let file = std::fs::read_to_string(folder.join(".env")).unwrap_or_default();
         let file = parse_env(&file);
-        Self::from_lookup(|key| std::env::var(key).ok().or_else(|| file.get(key).cloned()))
+        let mut config =
+            Self::from_lookup(|key| std::env::var(key).ok().or_else(|| file.get(key).cloned()))?;
+        config.database_path = folder.join(config.database_path);
+        config.web_dir = folder.join(config.web_dir);
+        Ok(config)
     }
 
     fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {

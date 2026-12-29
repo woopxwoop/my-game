@@ -1,3 +1,13 @@
 [workspace]
-members = ["crates/server"]
+members = ["crates/server", "crates/desktop"]
+# Plain `cargo run` and `cargo test` mean the server, which also builds without a desktop.
+default-members = ["crates/server"]
 resolver = "3"
+
+# Tauri's debug info makes linking need over 1.5 GB of memory. Backtraces still show
+# line numbers for our own code.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

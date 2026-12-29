@@ -233,6 +233,18 @@ $env:PORT = 7632; $env:DATABASE_PATH = "data/rust-dev.sqlite"
 cargo run    # http://localhost:7632
 ```
 
+**The desktop app** (`crates/desktop`, Tauri) runs the same server, with a window and a tray
+icon. Closing the window keeps it running; quit from the tray icon.
+
+```powershell
+pnpm build
+$env:PORT = 7633; $env:BOARD_DIR = "data/app-dev"    # settings and database go here
+pnpm app
+```
+
+Without `BOARD_DIR` it uses `%APPDATA%\app.bulletin-board.desktop`. `cargo test` and
+`cargo run` cover only the server; add `--workspace` to include the app.
+
 While working on the page, leave the server running and use `pnpm dev`
 (http://localhost:5174) for live reload. Checks: `cargo test`, `pnpm test`, `pnpm check`.
 `pnpm gate` runs the play gate in the foreground.

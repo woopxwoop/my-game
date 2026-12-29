@@ -22,7 +22,7 @@ v1 is a mock-up to find out whether the core loop is fun. Left out of v1:
 
 ### Desktop app (2026-12-28)
 
-Revises the Platform decision above. Not built yet; the SvelteKit/Node version is still what runs.
+Revises the Platform decision above. In progress: the server and a first version of the app exist, but the installed board is still the SvelteKit/Node version.
 
 - **Tauri desktop app with the server written in Rust,** replacing the Node server. Chosen over Electron, GPUI, and bundling a JavaScript runtime.
 - **Phones and other devices still use the board in a browser,** served by the desktop app over Tailscale.

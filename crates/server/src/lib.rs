@@ -6,6 +6,7 @@ pub mod canvas;
 pub mod config;
 pub mod db;
 pub mod gate;
+pub mod server;
 pub mod sources;
 pub mod sync;
 pub mod task;
