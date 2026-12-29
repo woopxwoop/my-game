@@ -247,7 +247,8 @@ Without `BOARD_DIR` it uses `%APPDATA%\app.bulletin-board.desktop`. `cargo test`
 
 While working on the page, leave the server running and use `pnpm dev`
 (http://localhost:5174) for live reload. Checks: `cargo test`, `pnpm test`, `pnpm check`.
-`pnpm gate` runs the play gate in the foreground.
+`pnpm gate` runs the play gate (`crates/gate`) in the foreground, logging to
+`data/gate.log`. It needs an administrator terminal to close games that run as one.
 
 **Adding a source:** write a module in `crates/server/src/` that implements `Source` (see
 `sources.rs` for the contract and `canvas.rs` for an example), add it to `all_sources`,

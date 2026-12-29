@@ -43,6 +43,7 @@ Revises the Platform decision above. In progress: the server and a first version
 - **Games are a reward, locked until the work is done.** The board decides (`/api/gate`); a watcher on each device enforces it. PC first (`scripts/gate-watcher.ts`, starts with Genshin Impact); phones may follow.
 - **It's a commitment device, not a lock.** Completion is marked by hand, so it can always be got around. It fails open when the board is unreachable.
 - **Other computers (e.g. the laptop) run their own watcher** that asks the board on the host PC. When they can't reach it (PC asleep, away from home), they stay unlocked. Chosen over staying locked or reusing the last answer.
+- **The host PC reuses the board's last answer for up to 15 minutes** when the board doesn't respond (2026-12-28). There it means the board is slow or restarting, and those outages used to unlock games. Only in the Rust gate (`crates/gate`), which isn't installed yet.
 
 ### Hosting and settings (2026-12-06)
 

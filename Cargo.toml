@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/server", "crates/desktop"]
+members = ["crates/server", "crates/desktop", "crates/gate"]
 # Plain `cargo run` and `cargo test` mean the server, which also builds without a desktop.
 default-members = ["crates/server"]
 resolver = "3"

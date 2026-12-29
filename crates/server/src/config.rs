@@ -19,21 +19,13 @@ impl Config {
     /// Settings for the board in `folder`: its .env (which may be missing), overridden by
     /// real environment variables. Relative paths in them start from `folder`.
     pub fn load(folder: &Path) -> Result<Self, String> {
-        let file = std::fs::read_to_string(folder.join(".env")).unwrap_or_default();
-        let file = parse_env(&file);
-        let mut config =
-            Self::from_lookup(|key| std::env::var(key).ok().or_else(|| file.get(key).cloned()))?;
+        let mut config = Self::from_lookup(read_settings(folder))?;
         config.database_path = folder.join(config.database_path);
         config.web_dir = folder.join(config.web_dir);
         Ok(config)
     }
 
     fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let get = |key| {
-            get(key)
-                .map(|v| v.trim().to_owned())
-                .filter(|v| !v.is_empty())
-        };
         let port = match get("PORT") {
             Some(p) => p
                 .parse()
@@ -50,6 +42,18 @@ impl Config {
             web_dir: get("WEB_DIR").unwrap_or_else(|| "dist".into()).into(),
         })
     }
+}
+
+/// Looks settings up in real environment variables, then in `folder`'s .env (which may be
+/// missing). Empty ones count as unset.
+pub fn read_settings(folder: &Path) -> impl Fn(&str) -> Option<String> {
+    let file = std::fs::read_to_string(folder.join(".env")).unwrap_or_default();
+    let file = parse_env(&file);
+    move |key| non_empty(std::env::var(key).ok()).or_else(|| non_empty(file.get(key).cloned()))
+}
+
+fn non_empty(value: Option<String>) -> Option<String> {
+    value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
 }
 
 /// KEY=VALUE lines. Comments and blank lines are skipped, surrounding quotes removed.
@@ -78,7 +82,7 @@ mod tests {
 
     fn config(text: &str) -> Result<Config, String> {
         let file = parse_env(text);
-        Config::from_lookup(|key| file.get(key).cloned())
+        Config::from_lookup(|key| non_empty(file.get(key).cloned()))
     }
 
     #[test]

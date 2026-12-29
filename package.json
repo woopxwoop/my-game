@@ -16,7 +16,7 @@
 		"build": "vite build",
 		"start": "cargo run --release",
 		"app": "cargo run -p bulletin-board",
-		"gate": "node --env-file-if-exists=.env scripts/gate-watcher.ts",
+		"gate": "cargo run -p board-gate",
 		"status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/status.ps1",
 		"test": "vitest run --passWithNoTests",
 		"test:watch": "vitest",
