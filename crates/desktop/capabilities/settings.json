@@ -1,0 +1,7 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "settings",
+	"description": "Only the settings window may read or change settings.",
+	"windows": ["settings"],
+	"permissions": ["allow-load-settings", "allow-save-settings", "allow-show-settings-file"]
+}

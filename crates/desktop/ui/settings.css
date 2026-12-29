@@ -1,0 +1,78 @@
+body {
+	margin: 0;
+	padding: 1rem 1.25rem 0;
+	font-family: system-ui, sans-serif;
+}
+fieldset {
+	margin: 0 0 1.25rem;
+	padding: 0;
+	border: 0;
+}
+[hidden] {
+	display: none;
+}
+legend {
+	padding: 0;
+	margin-bottom: 0.5rem;
+	font-size: 1.125rem;
+	font-weight: 700;
+}
+label {
+	display: block;
+	margin: 0.75rem 0 0.25rem;
+}
+.choice {
+	display: flex;
+	gap: 0.5rem;
+	align-items: baseline;
+	margin: 0.25rem 0;
+}
+small {
+	display: block;
+	margin-top: 0.25rem;
+	color: #666;
+}
+input:not([type='radio']),
+textarea {
+	box-sizing: border-box;
+	width: 100%;
+	padding: 0.4rem;
+	font: inherit;
+}
+input[type='number'] {
+	width: 7rem;
+}
+.row {
+	display: flex;
+	gap: 0.5rem;
+}
+button {
+	padding: 0.4rem 0.9rem;
+	font: inherit;
+}
+.link {
+	border: 0;
+	background: none;
+	color: #0645ad;
+	text-decoration: underline;
+	cursor: pointer;
+}
+/* Always in view, however small the window. */
+footer {
+	position: sticky;
+	bottom: 0;
+	margin: 0 -1.25rem;
+	padding: 0.75rem 1.25rem;
+	border-top: 1px solid #ddd;
+	background: #fff;
+}
+#message {
+	margin: 0.5rem 0 0;
+	white-space: pre-line;
+}
+#message:empty {
+	display: none;
+}
+#message.error {
+	color: #b00020;
+}

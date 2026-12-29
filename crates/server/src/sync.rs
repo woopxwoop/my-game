@@ -64,6 +64,12 @@ impl Syncer {
         })
     }
 
+    /// What went wrong in the last sync, if anything did.
+    pub fn last_error(&self) -> Option<String> {
+        let error = self.db.meta(LAST_ERROR).ok()??;
+        (!error.is_empty()).then_some(error)
+    }
+
     /// Sync only if the last attempt is too old.
     pub fn sync_if_stale(
         self: &Arc<Self>,

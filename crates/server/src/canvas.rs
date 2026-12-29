@@ -23,9 +23,10 @@ impl Source for Canvas {
         "Canvas"
     }
     fn problem(&self) -> Option<String> {
-        self.feed_url
-            .is_none()
-            .then(|| "CANVAS_FEED_URL is not set in .env".into())
+        self.feed_url.is_none().then(|| {
+            "no calendar feed URL yet. Add it in the app's settings (CANVAS_FEED_URL in .env)."
+                .into()
+        })
     }
     fn fetch(&self) -> FetchFuture<'_> {
         Box::pin(async { fetch_feed(self.feed_url.as_deref().unwrap_or_default()).await })

@@ -4,11 +4,12 @@
 //! On a computer that isn't the host (GATE_URL is set), it only shows the host's board.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::error::Error;
-use std::path::{Path, PathBuf};
+mod board;
+mod settings;
 
-use board_server::config::{Config, read_settings};
-use board_server::server;
+use std::error::Error;
+use std::path::PathBuf;
+
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
@@ -17,13 +18,16 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::board::Board;
+
 const WINDOW: &str = "board";
+const SETTINGS: &str = "settings";
 /// Passed when started at sign-in: stay in the tray until opened.
 const HIDDEN: &str = "--hidden";
 
 const NEW_SETTINGS: &str = "\
-# Bulletin Board settings. Quit the app from its tray icon and open it again after
-# changing anything on the host.
+# Bulletin Board settings. Change them in the app: Settings, in its window or tray menu.
+# After changing this file by hand, quit the app from its tray icon and open it again.
 
 # ---- The computer that hosts the board ----
 
@@ -60,20 +64,23 @@ fn main() {
         ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .setup(|app| {
-            if let Err(e) = start(app) {
-                // Not the blocking version: that would freeze the thread that draws it.
-                let handle = app.handle().clone();
-                app.dialog()
-                    .message(e.to_string())
-                    .title("Bulletin Board can't start")
-                    .kind(MessageDialogKind::Error)
-                    .show(move |_| handle.exit(1));
-            }
-            Ok(())
+        .invoke_handler(tauri::generate_handler![
+            settings::load_settings,
+            settings::save_settings,
+            settings::show_settings_file
+        ])
+        .setup(start)
+        // For both the tray's menu and the window's.
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_window(app),
+            "settings" => show_settings(app),
+            "quit" => app.exit(0),
+            _ => {}
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == WINDOW
+            {
                 api.prevent_close();
                 let _ = window.hide();
             }
@@ -84,40 +91,40 @@ fn main() {
 
 fn start(app: &mut App) -> Result<(), Box<dyn Error>> {
     let folder = board_folder(app.handle())?;
-    let settings = folder.join(".env");
-    if !settings.exists() {
+    let board = Board::new(folder.clone(), app.path().resource_dir()?.join("dist"));
+    if !board.settings_file().exists() {
         std::fs::create_dir_all(&folder)?;
-        std::fs::write(&settings, NEW_SETTINGS)?;
+        std::fs::write(board.settings_file(), NEW_SETTINGS)?;
     }
+    let get = board.settings();
+    let is_new = get("CANVAS_FEED_URL").is_none() && get("GATE_URL").is_none();
+    let started = tauri::async_runtime::block_on(board.start());
+    app.manage(board);
+    add_tray(app)?;
 
-    let home = match read_settings(&folder)("GATE_URL") {
-        Some(gate_url) => Url::parse(&gate_url)
-            .and_then(|url| url.join("/"))
-            .map_err(|e| {
-                format!(
-                    "GATE_URL isn't a web address ({e}). Change it in\n{}",
-                    settings.display()
-                )
-            })?,
-        None => host_board(app, &folder, &settings)?,
-    };
-    add_window(app, home)?;
-    add_tray(app, settings)?;
+    let handle = app.handle().clone();
+    match started {
+        Ok(home) => {
+            add_window(&handle, home, !is_hidden_start())?;
+            if is_new && !is_hidden_start() {
+                show_settings(&handle);
+            }
+        }
+        // Not the blocking version: that would freeze the thread that draws it.
+        Err(e) => app
+            .dialog()
+            .message(format!(
+                "{e}\n\nCheck the settings. Another copy of the board may be running."
+            ))
+            .title("Bulletin Board can't start")
+            .kind(MessageDialogKind::Error)
+            .show(move |_| show_settings(&handle)),
+    }
     Ok(())
 }
 
-/// Starts the board's server and returns the address of its page.
-fn host_board(app: &App, folder: &Path, settings: &Path) -> Result<Url, Box<dyn Error>> {
-    let mut config = Config::load(folder)?;
-    config.web_dir = app.path().resource_dir()?.join("dist");
-    let server = tauri::async_runtime::block_on(server::start(&config)).map_err(|e| {
-        format!(
-            "{e}\n\nIf another copy of the board is running, stop it, or change PORT in\n{}",
-            settings.display()
-        )
-    })?;
-    tauri::async_runtime::spawn(server.run(std::future::pending()));
-    Ok(format!("http://localhost:{}/", config.port).parse()?)
+fn is_hidden_start() -> bool {
+    std::env::args().any(|arg| arg == HIDDEN)
 }
 
 /// Where settings and the database live. Development copies keep away from the real ones.
@@ -129,17 +136,27 @@ fn board_folder(app: &AppHandle) -> tauri::Result<PathBuf> {
     }
 }
 
-fn add_window(app: &App, home: Url) -> Result<(), Box<dyn Error>> {
-    let origin = home.origin();
-    let (for_links, for_new_windows) = (app.handle().clone(), app.handle().clone());
+/// Show the board at `home`, after its settings changed.
+fn show_board(app: &AppHandle, home: Url) -> tauri::Result<()> {
+    match app.get_webview_window(WINDOW) {
+        Some(window) => window.navigate(home),
+        // The board couldn't start before.
+        None => add_window(app, home, true),
+    }
+}
+
+fn add_window(app: &AppHandle, home: Url, visible: bool) -> tauri::Result<()> {
+    let (for_links, for_new_windows) = (app.clone(), app.clone());
+    let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::External(home))
         .title("Bulletin Board")
+        .menu(Menu::with_items(app, &[&settings])?)
         .inner_size(760.0, 800.0)
         .min_inner_size(340.0, 400.0)
-        .visible(!std::env::args().any(|arg| arg == HIDDEN))
+        .visible(visible)
         // The window only ever shows the board. Links open in the normal browser.
         .on_navigation(move |url| {
-            let ours = url.origin() == origin;
+            let ours = for_links.state::<Board>().is_home(url);
             if !ours {
                 open_in_browser(&for_links, url);
             }
@@ -153,6 +170,30 @@ fn add_window(app: &App, home: Url) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn show_settings(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(SETTINGS) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return;
+    }
+    // Its own thread: on Windows, making a window inside an event handler can hang.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let page = WebviewUrl::App("settings.html".into());
+        let window = WebviewWindowBuilder::new(&app, SETTINGS, page)
+            .title("Bulletin Board settings")
+            .inner_size(520.0, 700.0)
+            .min_inner_size(360.0, 400.0)
+            .build();
+        if let Err(e) = window {
+            app.dialog()
+                .message(format!("Couldn't open the settings: {e}"))
+                .kind(MessageDialogKind::Error)
+                .show(|_| {});
+        }
+    });
+}
+
 /// Task links come from outside (Canvas), so only ever open web pages.
 fn open_in_browser(app: &AppHandle, url: &Url) {
     if matches!(url.scheme(), "http" | "https") {
@@ -160,7 +201,7 @@ fn open_in_browser(app: &AppHandle, url: &Url) {
     }
 }
 
-fn add_tray(app: &App, settings: PathBuf) -> Result<(), Box<dyn Error>> {
+fn add_tray(app: &App) -> Result<(), Box<dyn Error>> {
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
     let at_sign_in = CheckMenuItem::with_id(
         app,
@@ -171,16 +212,15 @@ fn add_tray(app: &App, settings: PathBuf) -> Result<(), Box<dyn Error>> {
         app.autolaunch().is_enabled().unwrap_or(false),
         None::<&str>,
     )?;
-    let show_settings =
-        MenuItem::with_id(app, "settings", "Show settings file", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
             &open,
+            &settings,
             &PredefinedMenuItem::separator(app)?,
             &at_sign_in,
-            &show_settings,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -202,12 +242,10 @@ fn add_tray(app: &App, settings: PathBuf) -> Result<(), Box<dyn Error>> {
                 show_window(tray.app_handle());
             }
         })
-        .on_menu_event(move |app, event| match event.id().as_ref() {
-            "open" => show_window(app),
-            "at-sign-in" => toggle_start_at_sign_in(app, &at_sign_in),
-            "settings" => show_file(app, &settings),
-            "quit" => app.exit(0),
-            _ => {}
+        .on_menu_event(move |app, event| {
+            if event.id() == "at-sign-in" {
+                toggle_start_at_sign_in(app, &at_sign_in);
+            }
         })
         .build(app)?;
     Ok(())
@@ -236,8 +274,4 @@ fn toggle_start_at_sign_in(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>) {
     }
     // Show what is really set, whether or not that worked.
     let _ = item.set_checked(autostart.is_enabled().unwrap_or(false));
-}
-
-fn show_file(app: &AppHandle, path: &Path) {
-    let _ = app.opener().reveal_item_in_dir(path);
 }

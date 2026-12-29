@@ -40,10 +40,9 @@ The installer is in `target\release\bundle\nsis\`.
 
 1. **Run the installer.** It asks for administrator rights, because the play gate needs
    them to close games that run as administrator.
-2. **Open Bulletin Board.** It adds an icon to the system tray, near the clock.
-3. **Add your Canvas URL.** Right-click the tray icon, choose **Show settings file**, open
-   `.env` in a text editor and fill in `CANVAS_FEED_URL`. Then choose **Quit** from the
-   tray icon and open the app again.
+2. **Open Bulletin Board.** It adds an icon to the system tray, near the clock, and opens
+   its settings the first time.
+3. **Add your Canvas URL** there and choose **Save**.
 4. **Turn on Start at sign-in** in the tray menu.
 5. **Share it with your other devices**, in PowerShell:
 
@@ -70,14 +69,8 @@ Use the same installer. This computer then shows the host's board, and its play 
 asks the host.
 
 1. Run the installer and open Bulletin Board.
-2. Choose **Show settings file** from the tray icon and set the host's address in `.env`,
-   with `/api/gate` on the end:
-
-   ```
-   GATE_URL=https://my-pc.tail1234.ts.net/api/gate
-   ```
-
-3. Quit the app and open it again. The play gate notices the change by itself.
+2. In the settings, choose **Uses the board on another computer**, enter the address the
+   host printed, e.g. `https://my-pc.tail1234.ts.net`, and choose **Save**.
 
 The gate runs whether or not the app is open, so **Start at sign-in** is optional here.
 
@@ -90,9 +83,8 @@ The gate runs whether or not the app is open, so **Start at sign-in** is optiona
   Tailscale), games there stay **unlocked**. It's a commitment device, not a lock.
 - On the host itself, the gate keeps the board's last answer for up to 15 minutes if the
   board doesn't respond, then unlocks.
-- Blocked games default to Genshin Impact. Change them with `BLOCKED_APPS` in
-  `.env`, e.g. `BLOCKED_APPS=GenshinImpact.exe,LeagueClient.exe` (names as shown in
-  Task Manager → Details).
+- Blocked games default to Genshin Impact. Change them in the settings, using names as shown
+  in Task Manager → Details, e.g. `LeagueClient.exe`.
 
 ## Add the play gate to a phone
 
@@ -180,11 +172,11 @@ comes back as open (and can lock the gate).
    folder.)
 4. **Optional, to keep the same address:** in the Tailscale admin console
    (*Machines*), rename the old machine to something else, then rename the new one
-   to the old name. Bookmarks and every `GATE_URL` keep working.
+   to the old name. Bookmarks and your other computers keep working.
 5. **Open the app** on the new host, and run `tailscale serve --bg 7531` there.
 6. **On the old host**, run `tailscale serve --https=443 off`. Then uninstall the app, or
-   set `GATE_URL` to keep it gated. If the address changed, update `GATE_URL` on your
-   other computers too.
+   change its settings to use the board on the new host. If the address changed, update it
+   on your other computers too.
 
 ## Coming from the Node version
 
@@ -202,11 +194,16 @@ computer over:
    **On other computers**, copy only `.env`.
 4. Open the app and turn on **Start at sign-in**.
 
-## Settings (`.env`)
+## Settings
 
-In the app, open it with **Show settings file** in the tray menu. From source, it's in the
-repo folder. [.env.example](.env.example) lists every setting with its default. Quit the
-app and open it again after changing one; the play gate notices by itself.
+In the app, choose **Settings** in its window or its tray menu. Saving applies them right
+away. They belong to that computer, and can't be seen or changed from the board's web page,
+because the Canvas URL works like a password.
+
+They are kept in a `.env` file, which **Show settings file** in the settings opens. When
+running from source it's in the repo folder. [.env.example](.env.example) lists every setting
+with its default. After editing it by hand, quit the app and open it again; the play gate
+notices by itself. `SOURCES` and `DATABASE_PATH` can only be changed there.
 
 | Setting           | Where       | Meaning                                                              |
 | ----------------- | ----------- | -------------------------------------------------------------------- |
@@ -215,10 +212,10 @@ app and open it again after changing one; the play gate notices by itself.
 | `CANVAS_FEED_URL` | host        | Canvas calendar feed URL (for the `canvas` source).                  |
 | `DATABASE_PATH`   | host        | SQLite file. Default `data/board.sqlite`, next to `.env`.            |
 | `GATE_URL`        | other PCs   | The host's gate address. Leave unset on the host.                    |
-| `BLOCKED_APPS`    | any PC      | Comma-separated `.exe` names to close while locked.                  |
+| `BLOCKED_APPS`    | any PC      | Comma-separated `.exe` names to close while locked, or `none`.       |
 | `POLL_SECONDS`    | any PC      | How often the gate checks. Default 30.                               |
 
-**Changing the port** only affects the host: run `tailscale serve --bg <new port>` there
+**Changing the port** needs one more step on the host: run `tailscale serve --bg <new port>`
 afterwards. Other devices use the tailnet address, which stays the same.
 
 **Sources:** each one adds its tasks to the same board. If one fails (say, a
@@ -246,13 +243,12 @@ nothing.
   should list `proxy http://127.0.0.1:7531`.
 - **"Not allowed from this address":** the board only answers to `localhost` and
   `*.ts.net` addresses.
-- **"Sync failed" banner:** it names the source. Usually its setting in `.env` is
-  missing or wrong (e.g. `CANVAS_FEED_URL`), or `SOURCES` has a typo. Fix it, then
-  quit the app and open it again.
+- **"Sync failed" banner:** it names the source. Usually the Canvas URL in the settings is
+  missing or wrong.
 - **"Bulletin Board can't start":** usually another copy, or another program, is using
-  the port. Close it or change `PORT`.
+  the port. Close it, or change the port in the settings.
 - **Games aren't closed:** see `data\gate.log` next to `.env`. "Can't reach the board"
-  means `GATE_URL` is wrong or the host is off; "access denied" means the gate
+  means the host's address is wrong or the host is off; "access denied" means the gate
   isn't running as administrator, so run the installer again.
 
 ## Development

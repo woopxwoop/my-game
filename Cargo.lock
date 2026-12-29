@@ -427,15 +427,17 @@ dependencies = [
 
 [[package]]
 name = "bulletin-board"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "board-server",
+ "serde",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tokio",
 ]
 
 [[package]]

@@ -40,11 +40,11 @@ struct App {
 }
 
 /// Open the database and build the server's routes.
-pub fn app(config: &Config) -> rusqlite::Result<Router> {
+pub fn app(config: &Config) -> rusqlite::Result<(Router, Arc<Syncer>)> {
     let db = Arc::new(Db::open(&config.database_path)?);
     let (sources, errors) = select_sources(&config.sources, all_sources(config));
     let syncer = Syncer::new(db.clone(), sources, errors);
-    Ok(router(db, syncer, &config.web_dir))
+    Ok((router(db, syncer.clone(), &config.web_dir), syncer))
 }
 
 fn router(db: Arc<Db>, syncer: Arc<Syncer>, web_dir: &std::path::Path) -> Router {

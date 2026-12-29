@@ -3,10 +3,15 @@
 	"productName": "Bulletin Board",
 	"identifier": "app.bulletin-board.desktop",
 	"build": {
-		"beforeBuildCommand": "pnpm build"
+		"beforeBuildCommand": "pnpm build",
+		"frontendDist": "ui"
 	},
 	"app": {
-		"windows": []
+		"windows": [],
+		"withGlobalTauri": true,
+		"security": {
+			"csp": "default-src 'self'; connect-src ipc: http://ipc.localhost"
+		}
 	},
 	"bundle": {
 		"active": true,

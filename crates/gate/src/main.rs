@@ -16,7 +16,9 @@ mod windows;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use board_server::config::{DEFAULT_PORT, read_settings};
+use board_server::config::{
+    DEFAULT_BLOCKED_APPS, DEFAULT_POLL_SECONDS, DEFAULT_PORT, read_settings,
+};
 
 use crate::log::Log;
 use crate::rules::{Gate, REUSE_ANSWER_FOR, Rules, lock_message};
@@ -40,12 +42,16 @@ impl Settings {
             is_host: gate_url.is_none(),
             gate_url: gate_url.unwrap_or_else(|| format!("http://localhost:{port}/api/gate")),
             blocked: get("BLOCKED_APPS")
-                .unwrap_or_else(|| "GenshinImpact.exe,YuanShen.exe".into())
+                .unwrap_or_else(|| DEFAULT_BLOCKED_APPS.into())
                 .split(',')
                 .map(|name| name.trim().to_lowercase())
                 .filter(|name| !name.is_empty())
                 .collect(),
-            poll: Duration::from_secs(seconds.filter(|s| *s > 0).unwrap_or(30)),
+            poll: Duration::from_secs(
+                seconds
+                    .filter(|s| *s > 0)
+                    .unwrap_or(DEFAULT_POLL_SECONDS.into()),
+            ),
         }
     }
 
