@@ -1,11 +1,14 @@
 //! The desktop app: the board's server, a window showing its page, and a tray icon.
 //! Closing the window leaves the server running, so phones can still use the board.
+//!
+//! On a computer that isn't the host (GATE_URL is set), it only shows the host's board.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use board_server::{config::Config, server};
+use board_server::config::{Config, read_settings};
+use board_server::server;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
@@ -20,21 +23,37 @@ const HIDDEN: &str = "--hidden";
 
 const NEW_SETTINGS: &str = "\
 # Bulletin Board settings. Quit the app from its tray icon and open it again after
-# changing anything.
+# changing anything on the host.
+
+# ---- The computer that hosts the board ----
 
 # Canvas: Calendar > \"Calendar Feed\" URL. Treat it like a password.
 CANVAS_FEED_URL=
 
 # Port the board listens on, on this computer only.
 PORT=7531
+
+# ---- Your other computers ----
+
+# The host's address, to show its board here instead of starting a new one.
+# GATE_URL=https://my-pc.tail1234.ts.net/api/gate
+
+# ---- Play gate (any computer) ----
+
+# Games to close while tasks are due (names from Task Manager > Details).
+# BLOCKED_APPS=GenshinImpact.exe,YuanShen.exe
 ";
 
 fn main() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // Development copies run alongside the installed app.
+    if !cfg!(debug_assertions) {
         // Must come first: opening the app again shows the copy already running.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_window(app)
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec![HIDDEN]),
@@ -71,9 +90,26 @@ fn start(app: &mut App) -> Result<(), Box<dyn Error>> {
         std::fs::write(&settings, NEW_SETTINGS)?;
     }
 
-    let mut config = Config::load(&folder)?;
+    let home = match read_settings(&folder)("GATE_URL") {
+        Some(gate_url) => Url::parse(&gate_url)
+            .and_then(|url| url.join("/"))
+            .map_err(|e| {
+                format!(
+                    "GATE_URL isn't a web address ({e}). Change it in\n{}",
+                    settings.display()
+                )
+            })?,
+        None => host_board(app, &folder, &settings)?,
+    };
+    add_window(app, home)?;
+    add_tray(app, settings)?;
+    Ok(())
+}
+
+/// Starts the board's server and returns the address of its page.
+fn host_board(app: &App, folder: &Path, settings: &Path) -> Result<Url, Box<dyn Error>> {
+    let mut config = Config::load(folder)?;
     config.web_dir = app.path().resource_dir()?.join("dist");
-    let port = config.port;
     let server = tauri::async_runtime::block_on(server::start(&config)).map_err(|e| {
         format!(
             "{e}\n\nIf another copy of the board is running, stop it, or change PORT in\n{}",
@@ -81,22 +117,19 @@ fn start(app: &mut App) -> Result<(), Box<dyn Error>> {
         )
     })?;
     tauri::async_runtime::spawn(server.run(std::future::pending()));
-
-    add_window(app, port)?;
-    add_tray(app, settings)?;
-    Ok(())
+    Ok(format!("http://localhost:{}/", config.port).parse()?)
 }
 
-/// Where settings and the database live. BOARD_DIR overrides it, for development.
+/// Where settings and the database live. Development copies keep away from the real ones.
 fn board_folder(app: &AppHandle) -> tauri::Result<PathBuf> {
     match std::env::var_os("BOARD_DIR") {
         Some(dir) => Ok(dir.into()),
+        None if cfg!(debug_assertions) => Ok("data/app-dev".into()),
         None => app.path().app_data_dir(),
     }
 }
 
-fn add_window(app: &App, port: u16) -> Result<(), Box<dyn Error>> {
-    let home: Url = format!("http://localhost:{port}/").parse()?;
+fn add_window(app: &App, home: Url) -> Result<(), Box<dyn Error>> {
     let origin = home.origin();
     let (for_links, for_new_windows) = (app.handle().clone(), app.handle().clone());
     WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::External(home))
@@ -133,7 +166,8 @@ fn add_tray(app: &App, settings: PathBuf) -> Result<(), Box<dyn Error>> {
         app,
         "at-sign-in",
         "Start at sign-in",
-        true,
+        // A development copy would replace the installed app's setting.
+        !cfg!(debug_assertions),
         app.autolaunch().is_enabled().unwrap_or(false),
         None::<&str>,
     )?;

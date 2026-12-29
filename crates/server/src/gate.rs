@@ -1,5 +1,5 @@
 //! Pure rules for the play gate: are games locked right now? The board decides; a
-//! watcher on each device (scripts/gate-watcher.ts) enforces it.
+//! watcher on each device (crates/gate) enforces it.
 use chrono::{DateTime, Local, TimeZone, Utc};
 use serde::Serialize;
 

@@ -48,6 +48,12 @@ impl Rules {
         }
     }
 
+    /// A different board is being asked: what the old one said no longer counts.
+    pub fn board_changed(&mut self, reuse_answers: bool) {
+        self.reuse_answers = reuse_answers;
+        self.last = None;
+    }
+
     /// The answer to act on: the board's own, or a recent one if it gave none. None
     /// means nobody knows, so leave games alone.
     pub fn answer(&mut self, fresh: Option<Gate>, now: Instant) -> Option<Gate> {
@@ -144,6 +150,17 @@ mod tests {
         let now = Instant::now();
         rules.answer(Some(gate(1)), now);
         assert_eq!(rules.answer(None, now), None);
+    }
+
+    #[test]
+    fn changing_boards_forgets_the_old_answer_but_not_running_games() {
+        let mut rules = Rules::new(true);
+        let now = Instant::now();
+        rules.answer(Some(gate(0)), now);
+        rules.pick_to_close(&gate(0), vec![game(1)]);
+        rules.board_changed(true);
+        assert_eq!(rules.answer(None, now), None);
+        assert_eq!(rules.pick_to_close(&gate(1), vec![game(1)]), []);
     }
 
     #[test]

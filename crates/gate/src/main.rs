@@ -21,6 +21,7 @@ use board_server::config::{DEFAULT_PORT, read_settings};
 use crate::log::Log;
 use crate::rules::{Gate, REUSE_ANSWER_FOR, Rules, lock_message};
 
+#[derive(PartialEq)]
 struct Settings {
     gate_url: String,
     /// This PC runs the board itself.
@@ -46,6 +47,15 @@ impl Settings {
                 .collect(),
             poll: Duration::from_secs(seconds.filter(|s| *s > 0).unwrap_or(30)),
         }
+    }
+
+    fn summary(&self) -> String {
+        format!(
+            "Watching {} every {}s via {}",
+            self.blocked.join(", "),
+            self.poll.as_secs(),
+            self.gate_url
+        )
     }
 }
 
@@ -73,14 +83,10 @@ async fn ask(client: &reqwest::Client, url: &str) -> Result<Gate, String> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), String> {
     let folder: PathBuf = std::env::args_os().nth(1).unwrap_or_default().into();
-    let settings = Settings::from_lookup(read_settings(&folder));
+    let load = || Settings::from_lookup(read_settings(&folder));
+    let mut settings = load();
     let mut log = Log::open(&folder.join("data"));
-    log.line(&format!(
-        "Watching {} every {}s via {}",
-        settings.blocked.join(", "),
-        settings.poll.as_secs(),
-        settings.gate_url
-    ));
+    log.line(&settings.summary());
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
@@ -89,12 +95,19 @@ async fn main() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let mut rules = Rules::new(settings.is_host);
     let mut outage = Outage::default();
-    let mut ticks = tokio::time::interval(settings.poll);
-    // After a slow check or the PC sleeping, carry on at the normal pace.
-    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
-        ticks.tick().await;
+        // Read every time, because restarting the gate takes administrator rights.
+        let now = load();
+        if now != settings {
+            log.line(&now.summary());
+            if now.gate_url != settings.gate_url {
+                rules.board_changed(now.is_host);
+                outage = Outage::default();
+            }
+            settings = now;
+        }
+
         let fresh = ask(&client, &settings.gate_url).await;
         let error = fresh.as_ref().err().cloned();
         let answer = rules.answer(fresh.ok(), Instant::now());
@@ -102,6 +115,7 @@ async fn main() -> Result<(), String> {
         if let Some(gate) = answer {
             enforce(&gate, &mut rules, &settings.blocked, &mut log);
         }
+        tokio::time::sleep(settings.poll).await;
     }
 }
 

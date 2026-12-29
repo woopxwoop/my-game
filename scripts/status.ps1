@@ -1,97 +1,92 @@
-# Shows whether the board and the play gate are running on this computer, and
-# whether the board is reachable over Tailscale. Changes nothing.
+# Shows whether the board and the play gate are running on this computer, and whether
+# the board is reachable over Tailscale. Changes nothing.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\status.ps1      (or: pnpm status)
-param([int]$LogLines = 3)
+param([int]$LogLines = 5)
 $ErrorActionPreference = 'Continue'
-. "$PSScriptRoot\config.ps1" # $Repo, $Port, $Settings
+$folder = Join-Path $env:APPDATA 'app.bulletin-board.desktop'
 $problems = 0
 
 function Show-Ok($label, $detail) { Write-Host '  OK   ' -ForegroundColor Green -NoNewline; Write-Host "$label  $detail" }
+function Show-Info($label, $detail) { Write-Host '  --   ' -ForegroundColor DarkGray -NoNewline; Write-Host "$label  $detail" }
 function Show-Bad($label, $detail, $fix) {
 	Write-Host '  FAIL ' -ForegroundColor Red -NoNewline; Write-Host "$label  $detail"
 	if ($fix) { Write-Host "         -> $fix" -ForegroundColor DarkGray }
 	$script:problems++
 }
-function Show-Info($label, $detail) { Write-Host '  --   ' -ForegroundColor DarkGray -NoNewline; Write-Host "$label  $detail" }
-
 function Get-Gate($url) {
-	try {
-		$r = Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 15
-		return ($r.Content | ConvertFrom-Json)
-	} catch { return $_.Exception.Message }
-}
-function Get-TaskState($name) {
-	$t = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
-	if ($t) { return [string]$t.State } else { return $null }
-}
-function Show-Log($file) {
-	$path = Join-Path $Repo "data\$file"
-	if (Test-Path $path) { Get-Content $path -Tail $LogLines | ForEach-Object { Write-Host "         $_" -ForegroundColor DarkGray } }
+	try { return Invoke-RestMethod $url -TimeoutSec 15 } catch { return $_.Exception.Message }
 }
 
-$reinstall = 'powershell -ExecutionPolicy Bypass -File scripts\install.ps1'
-$gateUrl = $Settings.GATE_URL
-$boardState = Get-TaskState 'Bulletin Board server'
-$isBoardHost = $boardState -or -not $gateUrl
+# KEY=VALUE lines from the app's .env. Comments are skipped, surrounding quotes removed.
+$settings = @{}
+$envFile = Join-Path $folder '.env'
+if (Test-Path $envFile) {
+	foreach ($line in Get-Content $envFile) {
+		if ($line -match '^\s*([A-Za-z_]\w*)\s*=\s*(.*?)\s*$') {
+			$settings[$Matches[1]] = $Matches[2] -replace '^(["''])(.*)\1.*$', '$2'
+		}
+	}
+}
+$port = if ($settings.PORT -match '^\d+') { [int]$Matches[0] } else { 7531 }
+$isHost = -not $settings.GATE_URL
+$gateUrl = if ($isHost) { "http://localhost:$port/api/gate" } else { $settings.GATE_URL }
 
-# --- Board (host only) ------------------------------------------------------
-if ($isBoardHost) {
-	Write-Host "`nBoard (this computer hosts it)" -ForegroundColor Cyan
-	if ($boardState -eq 'Running') { Show-Ok 'Sign-in task' 'running' }
-	elseif ($boardState) { Show-Bad 'Sign-in task' "not running ($($boardState.ToLower()))" "Start-ScheduledTask 'Bulletin Board server', or re-run: $reinstall" }
-	else { Show-Bad 'Sign-in task' 'not installed' "Run: $reinstall" }
+# --- App ----------------------------------------------------------------------
+Write-Host "`nApp" -ForegroundColor Cyan
+if (-not (Test-Path $envFile)) { Show-Bad 'Settings' "none in $folder" 'Install Bulletin Board and open it once' }
+if (Get-Process bulletin-board -ErrorAction SilentlyContinue) { Show-Ok 'Running' '' }
+elseif ($isHost) { Show-Bad 'Running' 'no' 'Open Bulletin Board from the Start menu' }
+else { Show-Info 'Running' 'no (only needed to see the board on this computer)' }
 
-	$local = Get-Gate "http://127.0.0.1:$Port/api/gate"
-	if ($local -is [string]) {
-		Show-Bad 'Responding' "nothing on port $Port ($local)" 'See data\board.log below'
-		Show-Log 'board.log'
-	} else { Show-Ok 'Responding' "http://localhost:$Port" }
+$run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'Bulletin Board'
+if ($run) { Show-Ok 'Start at sign-in' 'on' }
+elseif ($isHost) { Show-Bad 'Start at sign-in' 'off' "Right-click the tray icon and turn it on, or other devices can't use the board after a restart" }
+else { Show-Info 'Start at sign-in' 'off' }
 
+$old = Get-ScheduledTask 'Bulletin Board server', 'Bulletin Board gate watcher' -ErrorAction SilentlyContinue | Where-Object State -ne 'Disabled'
+if ($old) { Show-Bad 'Old version' "still set to start: $($old.TaskName -join ', ')" 'See "Coming from the Node version" in the README' }
+
+# --- Board --------------------------------------------------------------------
+Write-Host "`nBoard $(if ($isHost) { '(this computer hosts it)' } else { '(on another computer)' })" -ForegroundColor Cyan
+$gate = Get-Gate $gateUrl
+$answers = $gate -isnot [string]
+if ($answers) { Show-Ok 'Responding' ($gateUrl -replace '/api/gate$') }
+elseif ($isHost) { Show-Bad 'Responding' "nothing on port $port ($gate)" 'Quit Bulletin Board from its tray icon and open it again' }
+else { Show-Bad 'Responding' "$gateUrl ($gate)" 'Is the host on, and are both computers on Tailscale? Until then games stay unlocked.' }
+
+if ($isHost) {
 	$ts = (Get-Command tailscale -ErrorAction SilentlyContinue).Source
-	if (-not $ts -and (Test-Path 'C:\Program Files\Tailscale\tailscale.exe')) { $ts = 'C:\Program Files\Tailscale\tailscale.exe' }
+	if (-not $ts -and (Test-Path "$env:ProgramFiles\Tailscale\tailscale.exe")) { $ts = "$env:ProgramFiles\Tailscale\tailscale.exe" }
+	$status = if ($ts) { & $ts status --json 2>$null | ConvertFrom-Json }
 	if (-not $ts) {
 		Show-Info 'Tailscale' 'not installed: the board is only reachable on this computer'
-	} else {
-		$status = & $ts status --json 2>$null | ConvertFrom-Json
-		if (-not $status -or $status.BackendState -ne 'Running') {
-			Show-Bad 'Tailscale' 'not connected' 'Open Tailscale and sign in'
-		} else {
-			$serve = (& $ts serve status 2>&1) -join "`n"
-			$url = 'https://' + $status.Self.DNSName.TrimEnd('.')
-			if ($serve -notmatch "127\.0\.0\.1:$Port") {
-				Show-Bad 'Shared on tailnet' 'tailscale serve is not set up' "Re-run: $reinstall"
-			} else {
-				$remote = Get-Gate "$url/api/gate"
-				if ($local -is [string]) { Show-Bad 'Shared on tailnet' "$url (set up, but there's no board running for it to forward to)" 'Fix "Responding" above first' }
-				elseif ($remote -is [string]) { Show-Bad 'Shared on tailnet' "$url ($remote)" 'Check MagicDNS and HTTPS Certificates at https://login.tailscale.com/admin/dns' }
-				else { Show-Ok 'Shared on tailnet' $url }
-			}
-		}
+	} elseif ($status.BackendState -ne 'Running') {
+		Show-Bad 'Tailscale' 'not connected' 'Open Tailscale and sign in'
+	} elseif (((& $ts serve status) -join "`n") -notmatch "127\.0\.0\.1:$port\b") {
+		Show-Bad 'Shared on tailnet' 'not set up' "Run: tailscale serve --bg $port"
+	} elseif ($answers) {
+		$url = 'https://' + $status.Self.DNSName.TrimEnd('.')
+		$remote = Get-Gate "$url/api/gate"
+		if ($remote -is [string]) { Show-Bad 'Shared on tailnet' "$url ($remote)" 'Check MagicDNS and HTTPS Certificates at https://login.tailscale.com/admin/dns' }
+		else { Show-Ok 'Shared on tailnet' $url }
 	}
 }
 
 # --- Play gate ----------------------------------------------------------------
 Write-Host "`nPlay gate" -ForegroundColor Cyan
-$gateState = Get-TaskState 'Bulletin Board gate watcher'
-$askUrl = if ($gateUrl) { $gateUrl } else { "http://localhost:$Port/api/gate" }
-if (-not $gateState) {
-	Show-Info 'Sign-in task' 'not installed on this computer'
-} else {
-	if ($gateState -eq 'Running') { Show-Ok 'Sign-in task' 'running' }
-	else { Show-Bad 'Sign-in task' "not running ($($gateState.ToLower()))" "Start-ScheduledTask 'Bulletin Board gate watcher', or re-run the install command" }
-
-	$gate = Get-Gate $askUrl
-	if ($gate -is [string]) {
-		Show-Bad 'Board reachable' "$askUrl ($gate)" 'Is the host on and on Tailscale? Until it is, games stay unlocked.'
-	} else {
-		Show-Ok 'Board reachable' $askUrl
-		$n = @($gate.blocking).Count
-		if ($gate.locked) { Show-Info 'Games' "LOCKED: $n task$(if ($n -ne 1) { 's' }) to finish" }
-		else { Show-Info 'Games' 'unlocked' }
-	}
-	Write-Host '         Recent log:' -ForegroundColor DarkGray
-	Show-Log 'gate-watcher.log'
+$task = Get-ScheduledTask 'Bulletin Board play gate' -ErrorAction SilentlyContinue
+if (-not $task) { Show-Bad 'Sign-in task' 'not installed' 'Run the Bulletin Board installer again' }
+elseif ($task.State -ne 'Running') { Show-Bad 'Sign-in task' "not running ($("$($task.State)".ToLower()))" 'Sign out and in again, or run the installer again' }
+else { Show-Ok 'Sign-in task' 'running' }
+if ($answers) {
+	$n = @($gate.blocking).Count
+	Show-Info 'Games' $(if ($gate.locked) { "LOCKED: $n task$(if ($n -ne 1) { 's' }) to finish" } else { 'unlocked' })
+}
+$log = Join-Path $folder 'data\gate.log'
+if (Test-Path $log) {
+	Write-Host "         Recent log ($log):" -ForegroundColor DarkGray
+	Get-Content $log -Tail $LogLines -Encoding UTF8 | ForEach-Object { Write-Host "         $_" -ForegroundColor DarkGray }
 }
 
 Write-Host ''
